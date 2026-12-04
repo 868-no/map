@@ -64,7 +64,7 @@ export function NodePanel({ id, snapshot }: { id: string; snapshot: SnapshotView
       {d.mqtt_opt_out && (
         <p className="opt-out-note">This node did not allow MQTT uplink, but some of its packets reached us through another gateway. Its name and NodeInfo are not stored.</p>
       )}
-      <NodeHealth id={d.id} />
+      <NodeHealth id={d.id} names={names} />
       <DetailTabs counts={{ links: neighbours.length, packets: d.packets }} />
       <div role="tabpanel" id="detail-tabpanel" aria-labelledby={`detail-tab-${tab}`}>
         {tab === 'overview' && <OverviewTab d={d} now={now} names={names} />}

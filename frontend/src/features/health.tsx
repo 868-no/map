@@ -1,7 +1,7 @@
 // Mesh health (D-095): the engine's rules for known problems, and its
 // airtime estimate. The Health panel lists every issue in the window; the
 // node panel shows the selected node's.
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import type { HealthView, Issue, NodeAirtime, SnapshotView } from '../derive/views'
 import { useHealth } from '../state/data'
 import { useStore } from '../state/store'
@@ -53,27 +53,42 @@ export const KIND: Record<string, string> = {
 const pct = (x: number) => (x >= 0.1 ? `${Math.round(x * 100)} %` : `${(x * 100).toFixed(1)} %`)
 const typeName = (t: string) => TYPE_LABEL[t] ?? t
 
-export function IssueLine({ i, name }: { i: Issue; name?: (id: string) => string }) {
+const NODE_ID = /(![0-9a-f]{8})/
+
+/** One issue. `name`: node ids in the text become names that select the
+ * node. `own`: the line is under its own node (the node panel), so it is
+ * not named again and the explanation is always shown. */
+export function IssueLine({ i, name, own }: { i: Issue; name?: (id: string) => string; own?: boolean }) {
   const select = useStore((s) => s.select)
   const [open, setOpen] = useState(false)
-  // Other nodes in the text by name, as the line's own node is.
-  // Node ids as names, and the engine's time marks in the viewer's time zone.
-  const named = (t: string) => { const s = localizeTimes(t); return name ? s.replace(/![0-9a-f]{8}/g, (id) => (name(id) === id ? id : `${name(id)} (${id})`)) : s }
+  const known = (id: string) => name !== undefined && name(id) !== id
+  const label = (id: string) => (known(id) ? `${name!(id)} (${id})` : id)
+  // The engine's time marks in the viewer's time zone, and node ids as names.
+  const plain = (t: string) => localizeTimes(t).replace(new RegExp(NODE_ID, 'g'), label)
+  // The same, with every other node a button that selects it.
+  const linked = (t: string) =>
+    localizeTimes(t).split(NODE_ID).map((s, k) =>
+      k % 2 === 0 || s === i.node ? (k % 2 === 0 ? s : label(s)) : (
+        <Fragment key={k}>
+          <button className="linkish" title={`Show ${s}`} onClick={() => select({ kind: 'node', id: s })}>{known(s) ? name!(s) : s}</button>
+          {known(s) && ` (${s})`}
+        </Fragment>
+      ))
   return (
-    <li className={`issue issue-${i.severity}`} title={named(i.detail)}>
+    <li className={`issue issue-${i.severity}`} title={plain(i.detail)}>
       <span className="issue-icon" aria-label={SEVERITY[i.severity].label}>{SEVERITY[i.severity].icon}</span>
       <span>
-        {name && (
+        {!own && name && (
           <><button className="linkish" onClick={() => select({ kind: 'node', id: i.node })}>{name(i.node)}</button>: </>
         )}
-        {named(i.summary)}
-        {name && (
+        {linked(i.summary)}
+        {!own && (
           <>
             {' '}
             <button className="linkish issue-more" aria-expanded={open} aria-label={open ? 'Hide the explanation' : 'Show the explanation'} onClick={() => setOpen(!open)}>{open ? '▴' : '▾'}</button>
           </>
         )}
-        {(!name || open) && <><br /><small className="muted">{named(i.detail)}</small></>}
+        {(own || open) && <><br /><small className="muted">{linked(i.detail)}</small></>}
       </span>
     </li>
   )
@@ -180,7 +195,7 @@ function StoreForwardSection({ sf, name }: { sf: HealthView['airtime']['store_fo
 
 /** The selected node's issues, for the node panel: a compact count line above
  * the tabs that expands to the list, so issues are never hidden by a tab. */
-export function NodeHealth({ id }: { id: string }) {
+export function NodeHealth({ id, names }: { id: string; names: ReadonlyMap<string, string> }) {
   const h = useHealth()
   const [open, setOpen] = useState(false)
   if (!h.data) return null
@@ -194,7 +209,7 @@ export function NodeHealth({ id }: { id: string }) {
       <button className="linkish node-health-toggle" aria-expanded={open} onClick={() => setOpen(!open)} title="Known problems found by the health rules (the Health panel lists all of them)">
         {counts.map(([s, n]) => `${SEVERITY[s].icon} ${n} ${n === 1 ? SEVERITY[s].label : SEVERITY[s].plural}`).join(' · ')} {open ? '▴' : '▾'}
       </button>
-      {open && <ul className="issues">{mine.map((i) => <IssueLine key={i.kind} i={i} />)}</ul>}
+      {open && <ul className="issues">{mine.map((i) => <IssueLine key={i.kind} i={i} name={(n) => names.get(n) ?? n} own />)}</ul>}
     </div>
   )
 }
