@@ -202,7 +202,8 @@ function prepare({ label, unit, points, series, start, end, decimals = 1, domain
       {/* Night dims the bands beneath it, not the lines above. */}
       {(nights ?? []).map(([a, b]) => <rect key={a} className="tchart-night" x={sx(Math.max(a, start))} y={0} width={Math.max(0, sx(Math.min(b, end)) - sx(Math.max(a, start)))} height={H} />)}
       {[...lines0, ...linesR].map((l, j) => path(l.pts, l.right ? sr : sy).map((d, k) => <path key={`${j}-${k}`} d={d} className={l.dashed ? 'tchart-line dashed' : 'tchart-line'} style={{ stroke: l.color }} vectorEffect="non-scaling-stroke" />))}
-      {[...lines0, ...linesR].map((l, j) => l.pts.length <= 40 && l.pts.map((p) => <circle key={`${j}-${p[0]}`} cx={sx(p[0])} cy={(l.right ? sr : sy)(p[1])} r={1.6} className="tchart-dot" style={{ fill: l.color }} vectorEffect="non-scaling-stroke" />))}
+      {/* A dot per report on a sparse line; on a dense one, only where a report stands alone between gaps and has no line to show it. */}
+      {[...lines0, ...linesR].map((l, j) => (l.pts.length <= 40 ? l.pts : segments(l.pts).filter((seg) => seg.length === 1).map((seg) => seg[0])).map((p) =><circle key={`${j}-${p[0]}`} cx={sx(p[0])} cy={(l.right ? sr : sy)(p[1])} r={1.6} className="tchart-dot" style={{ fill: l.color }} vectorEffect="non-scaling-stroke" />))}
     </>
   )
   return { lines0, linesR, bands, main, y0, y1, r0, r1, span, sx, fmt, fmtR, fmtB, scale, bandAt, classOf, shownClasses, read, last, offAxis, notes, ariaLabel, plot }
