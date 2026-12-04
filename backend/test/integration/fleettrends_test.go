@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/868-no/map/internal/ingest"
+	"github.com/868-no/map/internal/storage"
 )
 
 // D-198: the mesh's nodes by firmware, hardware, role and preset per bucket,
@@ -21,6 +22,11 @@ import (
 func TestFleetTrends(t *testing.T) {
 	pool := freshDB(t)
 	ctx := context.Background()
+	// The rows are at fixed dates, which a fresh database's partitions
+	// (around today) stop covering as time passes.
+	if err := storage.EnsurePartitions(ctx, pool, base, base.AddDate(0, 0, 3)); err != nil {
+		t.Fatal(err)
+	}
 	key := make([]byte, 32)
 	for i := range key {
 		key[i] = byte(i + 1)
