@@ -841,6 +841,11 @@ export interface components {
             l: string;
             mr?: components["schemas"]["ObsMapReport"];
             nb?: components["schemas"]["ObsNeighborInfo"];
+            /**
+             * Format: int32
+             * @description next_hop byte of the header: the one node asked to relay the packet. Absent when the packet was flooded
+             */
+            nh?: number;
             ni?: components["schemas"]["ObsNodeInfo"];
             /** @description sent without OK-to-MQTT and uplinked by another gateway */
             nk?: boolean;

@@ -382,7 +382,7 @@ The huma docs UI is disabled because it loads JavaScript from a CDN.
 - `GET /api/v1/observations?start=&end=` or `?duration=`, with optional `since`/`until` that only narrow the window (clamped to it, never widening) and an opaque `cursor`.
   Pages are ordered by `(observed_at, id)`, which the time index serves directly however much older data is retained; the cursor (Unix microseconds plus id) only positions within the window (D-038).
   `limit` is at most 20 000 rows.
-- Each row carries compact keys and only public decoded RF fields: header fields, radio metadata, signature status, topic root (`tp`), the reception reason, and the port fields the views use (identity, position, device telemetry, NeighborInfo, traceroute, map report incl. region, preset, names and firmware version).
+- Each row carries compact keys and only public decoded RF fields: header fields (among them `nh`, the next-hop byte, on packets sent with next-hop routing rather than flooded), radio metadata, signature status, topic root (`tp`), the reception reason, and the port fields the views use (identity, position, device telemetry, NeighborInfo, traceroute, map report incl. region, preset, names and firmware version).
   Never envelope bytes, payload bodies, public keys or full MQTT topics (D-031, D-044).
   Public keys are public, but 32 random bytes on every NodeInfo row would add about 15 % to a compressed window, so they are served per node instead (D-089).
   A NodeInfo row carries `key_id` instead: the node id its key derives, CRC-32 of the key, as firmware 2.8 and later compute it (§2.4).

@@ -41,6 +41,7 @@ type ObsRow struct {
 	HopStart  *int16   `json:"hs,omitempty"`
 	HopLimit  *int16   `json:"hl,omitempty"`
 	Relay     *int32   `json:"r,omitempty"`
+	NextHop   *int32   `json:"nh,omitempty" doc:"next_hop byte of the header: the one node asked to relay the packet. Absent when the packet was flooded"`
 	Sig       string   `json:"sg"`
 	DirectRF  bool     `json:"dr,omitempty"`
 	RxReason  string   `json:"rr,omitempty"`
@@ -170,6 +171,7 @@ type storedMeta struct {
 	Topic   string `json:"topic_root"`
 	Invalid string `json:"invalid"`
 	WantAck bool   `json:"want_ack"`
+	NextHop uint32 `json:"next_hop"`
 	Rx      struct {
 		DirectRF bool   `json:"direct_rf"`
 		Reason   string `json:"reason"`
@@ -201,8 +203,8 @@ type storedMeta struct {
 // over, and stored encodings of an older version are rebuilt (D-046)
 // (2: tp, mr; 3: map report identity and has_default_channel; 4: rt; 5: iv;
 // 6: environment telemetry; 7: ns, sf, traceroute request_id; 8: wa;
-// 9: ni.key_id; 10: mr.firmware_version; 11: te.noise_floor).
-const Version = 11
+// 9: ni.key_id; 10: mr.firmware_version; 11: te.noise_floor; 12: nh).
+const Version = 12
 
 // Fields are the packet_log columns an ObsRow carries.
 type Fields struct {
@@ -233,6 +235,10 @@ func New(f Fields, meta []byte) ObsRow {
 		badMeta(r.ID, err)
 	}
 	r.Crypto, r.Bytes, r.DirectRF, r.RxReason, r.NotOK, r.Topic, r.Invalid, r.WantAck = m.Crypto, m.Bytes, m.Rx.DirectRF, m.Rx.Reason, m.NotOK, m.Topic, m.Invalid, m.WantAck
+	// Like the relay byte, next_hop is the last byte of a node number; 0 means none.
+	if nh := int32(m.NextHop & 0xFF); nh != 0 {
+		r.NextHop = &nh
+	}
 	switch r.Type {
 	case "nodeinfo":
 		if n := m.NodeInfo; n != nil {

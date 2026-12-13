@@ -97,3 +97,19 @@ func TestLocalStatsRowCarriesNoiseFloor(t *testing.T) {
 		t.Fatalf("row carries counters the browser does not use: %s", b)
 	}
 }
+
+// A packet sent with next-hop routing carries its next_hop byte in the row
+// (row format 12); a flooded one carries none.
+func TestRowCarriesNextHop(t *testing.T) {
+	f := Fields{ID: 1, At: time.UnixMilli(1_800_000_000_000), Source: 7, Type: "text", Sig: "unsigned"}
+	if r := New(f, []byte(`{"next_hop":171}`)); r.NextHop == nil || *r.NextHop != 171 {
+		t.Fatalf("next hop %v", r.NextHop)
+	}
+	r := New(f, []byte(`{}`))
+	if r.NextHop != nil {
+		t.Fatalf("flooded packet has next hop %d", *r.NextHop)
+	}
+	if b, _ := json.Marshal(r); bytes.Contains(b, []byte(`"nh"`)) {
+		t.Fatalf("flooded row carries nh: %s", b)
+	}
+}

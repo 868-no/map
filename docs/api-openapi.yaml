@@ -1009,6 +1009,10 @@ components:
           $ref: "#/components/schemas/ObsMapReport"
         nb:
           $ref: "#/components/schemas/ObsNeighborInfo"
+        nh:
+          description: "next_hop byte of the header: the one node asked to relay the packet. Absent when the packet was flooded"
+          format: int32
+          type: integer
         ni:
           $ref: "#/components/schemas/ObsNodeInfo"
         nk:
