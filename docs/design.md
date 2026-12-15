@@ -627,6 +627,8 @@ They are found indirectly:
 Today's firmware uplinks only the first copy a gateway hears; a future option uplinks every copy, each with its own last hop (and, for traceroutes, partial route).
 Storage already keeps such copies apart (§2.6).
 A gateway that reported more than one copy of the same packet for at least 3 packets in the window (`MULTI_UPLINK_MIN_PACKETS`), leaving out its own packets, map reports and copies via MQTT or non-RF, is flagged `multi_uplink`; an odd retry does not flag it.
+Two copies count only when they arrived within a minute of each other, as a packet's rebroadcasts do, and such packets must make up at least 20 % of those the gateway uplinked (`MULTI_UPLINK_MIN_SHARE`) (D-231).
+Seen: over 14 days the count alone flagged seven gateways. Four had 3 to 5 packets, of 22 000 to 38 000, that came by again 1 to 26 h later and were uplinked as new; two had a single burst of retries (7 packets in one minute of 12 600, 3 of 10 100); only Bringebærpai uplinks every copy (17 263 of 21 130 packets, 82 %).
 Every extra copy is already a radio sample for links, a hop for routes and a receiver for pings, and makes router reliability (§6.9) closer to the true rate (D-084).
 Such a gateway also reports its own packets as its neighbours rebroadcast them back to it. Ingest gives these the reason `own_packet`, as it does the gateway's own uplink, so the browser tells them apart by the fields: a copy of its own packet with hops used and an SNR or RSSI was heard over the radio from the relay its last-hop byte names, and counts like any other relayed copy; its own uplink (no hops used, no radio metrics) stays not radio (D-217).
 

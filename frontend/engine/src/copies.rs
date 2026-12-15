@@ -109,6 +109,11 @@ impl Copies {
 /// Packets a gateway must have uplinked more than one copy of before it
 /// counts as uplinking every copy it hears.
 pub const MULTI_UPLINK_MIN_PACKETS: usize = 3;
+/// The share of the packets it uplinked that those must make up (D-231). A
+/// burst of retries in one minute (seen: 7 of a gateway's 120 packets that
+/// hour) stays well under it; a gateway uplinking every copy is far above
+/// (seen: 82 % over two weeks).
+pub const MULTI_UPLINK_MIN_SHARE: f64 = 0.2;
 
 /// Gateways that uplink every copy they hear (D-084). Firmware today uplinks
 /// only the first copy of a packet; a gateway with a future option to upload
@@ -117,24 +122,29 @@ pub const MULTI_UPLINK_MIN_PACKETS: usize = 3;
 /// are distinct receptions (observation keys): ingest collapses
 /// byte-identical re-deliveries only within its dedupe window, so a late
 /// re-upload of one reception is another row with the same key, not a copy.
+/// Two copies count only within `COPY_LOOKBACK_MS` of each other, as a
+/// packet's rebroadcasts are: one sent again hours later, after the gateway
+/// forgot it, is uplinked as new by any firmware (D-231).
 pub fn multi_uplinkers(rows: &[&Row]) -> FxSet<u32> {
-    // Copies per (gateway, packet), then packets per gateway with more than one.
-    let mut copies: FxMap<(u32, u64), usize> = map();
+    // Each (gateway, packet)'s copies in time order.
+    let mut copies: Vec<(u32, u64, i64)> = Vec::new();
     let mut seen: FxSet<u64> = set();
     for &r in rows {
         let Some(g) = r.gw else { continue };
         if g == r.src || r.ty == ty::MAPREPORT || !r.over_radio() || !seen.insert(r.ok) {
             continue;
         }
-        *copies.entry((g, r.lp)).or_default() += 1;
+        copies.push((g, r.lp, r.t));
     }
-    let mut count: FxMap<u32, usize> = map();
-    for ((g, _), n) in copies {
-        if n > 1 {
-            *count.entry(g).or_default() += 1;
-        }
+    copies.sort_unstable();
+    // Per gateway: its packets, and those with two copies close together.
+    let mut count: FxMap<u32, (usize, usize)> = map();
+    for packet in copies.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
+        let c = count.entry(packet[0].0).or_default();
+        c.0 += 1;
+        c.1 += packet.windows(2).any(|w| w[1].2 - w[0].2 <= crate::COPY_LOOKBACK_MS) as usize;
     }
     let mut out = set();
-    out.extend(count.into_iter().filter(|&(_, n)| n >= MULTI_UPLINK_MIN_PACKETS).map(|(g, _)| g));
+    out.extend(count.into_iter().filter(|&(_, (all, multi))| multi >= MULTI_UPLINK_MIN_PACKETS && multi as f64 >= MULTI_UPLINK_MIN_SHARE * all as f64).map(|(g, _)| g));
     out
 }

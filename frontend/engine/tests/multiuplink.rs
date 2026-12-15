@@ -68,3 +68,39 @@ fn a_reception_delivered_again_is_one_copy() {
     }
     assert_eq!(flags(rows), (true, false, json!(true)), "re-delivered receptions flagged G as uplinking every copy");
 }
+
+/// G's one copy of each of `n` more packets, from row id `i` and packet key `lp` on.
+fn singles(n: i64, i: i64, lp: i64) -> Vec<Value> {
+    (0..n).map(|k| row(i + k, lp + k, O, G, 3, O)).collect()
+}
+
+#[test]
+fn a_packet_heard_again_much_later_is_not_a_copy() {
+    // Three packets come by again an hour on (sent anew, the same id): G had
+    // forgotten them and uplinks them as new, as any firmware does (D-231).
+    let mut rows = packets(3);
+    for k in 0..3 {
+        let mut r = row(200 + k, 0x100 + k, O, G, 2, A);
+        r["t"] = json!(T0 + 3_000_000 + k * 1000);
+        rows.push(r);
+    }
+    assert_eq!(flags(rows), (true, false, json!(true)), "late repeats flagged G as uplinking every copy");
+}
+
+#[test]
+fn a_burst_of_retries_among_much_traffic_is_not_enough() {
+    // G reports a second copy of three packets within seconds, and one copy
+    // of 20 more: 3 of 23 is under the share (D-231).
+    let mut rows = packets(3);
+    for k in 0..3 {
+        let mut r = row(200 + k, 0x100 + k, O, G, 2, A);
+        r["t"] = json!(T0 + (5 + 4 * k) * 1000); // a second after G's first copy
+        rows.push(r);
+    }
+    let n = rows.len();
+    rows.extend(singles(12, 300, 0x300));
+    assert_eq!(flags(rows.clone()), (true, true, json!(true)), "3 of 15 packets is at the share");
+    rows.truncate(n);
+    rows.extend(singles(20, 300, 0x300));
+    assert_eq!(flags(rows), (true, false, json!(true)), "retries flagged G as uplinking every copy");
+}
