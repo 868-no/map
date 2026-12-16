@@ -107,20 +107,23 @@ const EV_LABEL: Record<string, string> = { neighbor: 'NeighborInfo', traceroute:
 /** The link's signal over the selected period, both directions (D-105). */
 function LinkHistoryCharts({ a, b, name, snapshot, start, end }: { a: string; b: string; name: (id: string) => string; snapshot: SnapshotView; start: number; end: number }) {
   const h = useLinkHistory(a, b)
-  // Precipitation behind the SNR (D-133): the mean of the ends that are
-  // stationary routers, as rain or snow anywhere along the path may matter.
+  // Precipitation and fog behind the SNR (D-133, D-232): the mean of the ends
+  // that are stationary routers, as rain, snow or fog anywhere along the path
+  // may matter.
   const ends = [a, b].map((id) => snapshot.nodes.find((n) => n.id === id)).filter((n) => weatherSite(n))
   const weather = useWeather(ends.map(weatherSite), start, end)
   // Chart inputs keep their identity between renders unless their data
   // changes: TimeChart prepares again whenever they do. (At most two ends.)
   const [w0, w1] = [weather[0]?.data, weather[1]?.data]
-  const rainNote = `${weather.some((w) => w.data?.incomplete) ? 'Loading… ' : ''}per hour, ${ends.length > 1 ? `mean of ${ends.map((n) => name(n!.id)).join(' and ')}` : ends.length ? `at ${name(ends[0]!.id)}` : ''}, MET Norway (CC BY 4.0)`
+  const rainNote = `${weather.some((w) => w.data?.incomplete) ? 'Loading… ' : ''}Precipitation per hour and the share of the area in fog (forecast), ${ends.length > 1 ? `mean of ${ends.map((n) => name(n!.id)).join(' and ')}` : ends.length ? `at ${name(ends[0]!.id)}` : ''}, MET Norway (CC BY 4.0)`
   const rain = useMemo((): (Band | undefined)[] => {
     const loaded = [w0, w1].filter((w) => w != null)
-    return [loaded.length
-      ? { label: 'Precipitation', unit: 'mm', color: 'var(--series-others)', kind: 'amount', decimals: 1, points: meanPoints(loaded.map((w) => weatherPoints(w.hours, 'precip_mm'))), note: rainNote,
-          classes: precipClasses(meanPoints(loaded.map((w) => weatherPoints(w.hours, 'temp_c')))) }
-      : undefined]
+    if (!loaded.length) return []
+    return [
+      { label: 'Precipitation', unit: 'mm', color: 'var(--series-others)', kind: 'amount', decimals: 1, points: meanPoints(loaded.map((w) => weatherPoints(w.hours, 'precip_mm'))), note: rainNote,
+        classes: precipClasses(meanPoints(loaded.map((w) => weatherPoints(w.hours, 'temp_c')))) },
+      { label: 'Fog', unit: '%', color: 'var(--fog)', kind: 'share', domain: [0, 100], decimals: 0, points: meanPoints(loaded.map((w) => weatherPoints(w.hours, 'fog_pct'))) },
+    ]
   }, [w0, w1, rainNote])
   const rainLoading = ends.length > 0 && !rain[0]?.points.length && weather.some((w) => w.isLoading || w.data?.incomplete)
   const [nameA, nameB] = [name(a), name(b)]
@@ -144,7 +147,7 @@ function LinkHistoryCharts({ a, b, name, snapshot, start, end }: { a: string; b:
   return (
     <section className="link-history">
       <h3 title="Every measured reading of this link in the selected period, each RF event once">Signal over time</h3>
-      {rainLoading && <p className="muted small">Loading precipitation from MET Norway…</p>}
+      {rainLoading && <p className="muted small">Loading precipitation and fog from MET Norway…</p>}
       <p className="muted small">Each reading as the receiving node measured it ({kinds.join(', ')}). A falling line across days can mean a degrading antenna, cable or site; short dips are often weather or traffic.</p>
       {series.floors && <p className="muted small">Dashed in the RSSI chart: the noise floor each end measures, in the colour of the direction it receives. A rise in a floor means more interference near that node; a weaker antenna lowers signals but not the floor.</p>}
       <ChartGroup>

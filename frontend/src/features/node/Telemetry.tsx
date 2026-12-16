@@ -43,9 +43,10 @@ export function TelemetryTab({ d, snapshot, now }: { d: NodeView; snapshot: Snap
     const at = (s: { at: string }) => Date.parse(s.at)
     return {
       temp: [band({ label: 'Weather', unit: '°C', color: 'var(--orange)', kind: 'level' }, 'temp_c', 'Air temperature')],
-      // Precipitation as bars by its likely form (D-216), as on a link's SNR chart.
-      humidity: [band({ label: 'Weather', unit: '%', color: 'var(--orange)', kind: 'level', decimals: 0 }, 'humidity_pct', 'Relative humidity and precipitation per hour'),
-        band({ label: 'Precipitation', unit: 'mm', color: 'var(--series-others)', kind: 'amount', decimals: 1, classes: precipClasses(weatherPoints(w?.hours, 'temp_c')) }, 'precip_mm')],
+      // Precipitation as bars by its likely form (D-216) and fog (D-232), as on a link's SNR chart.
+      humidity: [band({ label: 'Weather', unit: '%', color: 'var(--orange)', kind: 'level', decimals: 0 }, 'humidity_pct', 'Relative humidity, precipitation per hour and the share of the area in fog (forecast)'),
+        band({ label: 'Precipitation', unit: 'mm', color: 'var(--series-others)', kind: 'amount', decimals: 1, classes: precipClasses(weatherPoints(w?.hours, 'temp_c')) }, 'precip_mm'),
+        band({ label: 'Fog', unit: '%', color: 'var(--fog)', kind: 'share', domain: [0, 100], decimals: 0 }, 'fog_pct')],
       sky: [band({ label: 'Cloud cover', unit: '%', color: 'var(--muted)', kind: 'share', domain: [0, 100], decimals: 0 }, 'cloud_pct'), sunBand],
       nights: here && Number.isFinite(winStart) ? nightsAt(here.lat, here.lon, winStart, winEnd) : undefined,
       wind,

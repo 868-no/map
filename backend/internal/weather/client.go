@@ -35,6 +35,7 @@ type Hour struct {
 	SunWM2      *float64  `json:"sun_wm2,omitempty" doc:"Sunlight reaching the ground (downwelling shortwave radiation), mean over the hour before t, W/m²"`
 	WindMS      *float64  `json:"wind_ms,omitempty" doc:"Wind speed 10 m above ground, m/s"`
 	GustMS      *float64  `json:"gust_ms,omitempty" doc:"Strongest gust 10 m above ground, m/s, from the first hours of a MEPS forecast run (the analysis has none)"`
+	FogPct      *float64  `json:"fog_pct,omitempty" doc:"Share of the area around the point in fog at t, %, from the same MEPS forecast run as the gust (the analysis has none)"`
 }
 
 const (
@@ -51,7 +52,7 @@ const (
 	// The archive answers 429 to more than one request at a time, so one
 	// worker fetches every hour in turn, pausing Interval between requests.
 	defaultInterval = 100 * time.Millisecond
-	maxRuns         = 50_000 // cached MEPS runs (gusts per cell)
+	maxRuns         = 50_000 // cached MEPS runs (gusts and fog per cell)
 	defaultBackoff  = 30 * time.Second
 	// metpplatest keeps the last 72 analysis hours; hours younger than this
 	// are looked for there when the archive lacks them (it is sometimes down
@@ -90,10 +91,11 @@ type runKey struct {
 	run int64 // Unix hour of the run
 }
 
-// runEntry holds a run's gusts by lead hour (NaN: none), or that the
+// runEntry holds a run's gusts and fog by lead hour (NaN: none), or that the
 // archive lacked it until expires.
 type runEntry struct {
-	gusts   []float64
+	gusts   []float64 // m/s; nil: the archive lacks the run
+	fog     []float64 // share of the cell, 0 to 1
 	expires time.Time // zero: never
 }
 
@@ -441,7 +443,7 @@ func (c *Client) fetch(ctx context.Context, cell Cell, t time.Time) (h Hour, mis
 	// A failed gust request keeps the analysis hour without its gust, marked
 	// so that the hour is asked again soon and not stored as settled
 	// (whatever its age). The wait still holds.
-	h.GustMS, wait, err = c.gust(ctx, cell, t)
+	h.GustMS, h.FogPct, wait, err = c.gust(ctx, cell, t)
 	if err != nil && ctx.Err() == nil {
 		c.warn("weather gust failed", err)
 		return h, false, true, wait, nil
@@ -449,64 +451,68 @@ func (c *Client) fetch(ctx context.Context, cell Cell, t time.Time) (h Hour, mis
 	return h, false, false, wait, err
 }
 
-// gust is the strongest gust in the hour before t at a cell, from the latest
-// MEPS run in the archive that covers it with one of its first hours: runs
-// start every 3 h and reach the archive hours late. One request reads a
-// run's first hours at once, so the hours after reuse it. Nil when no run
-// has it yet.
-func (c *Client) gust(ctx context.Context, cell Cell, t time.Time) (*float64, time.Duration, error) {
+// gust is the strongest gust in the hour before t at a cell, and the share
+// of the cell in fog at t (D-232), from the latest MEPS run in the archive
+// that covers t with one of its first hours: runs start every 3 h and reach
+// the archive hours late. One request reads a run's first hours at once, so
+// the hours after reuse it. Nil when no run has them yet.
+func (c *Client) gust(ctx context.Context, cell Cell, t time.Time) (gust, fog *float64, wait time.Duration, err error) {
 	mc, ok := meps.cell(analysis.centre(cell))
 	if !ok {
-		return nil, 0, nil
+		return nil, nil, 0, nil
 	}
 	run := t.Truncate(3 * time.Hour)
 	for range 3 {
 		lead := int(t.Sub(run) / time.Hour)
-		gusts, wait, err := c.run(ctx, mc, run)
+		e, wait, err := c.run(ctx, mc, run)
 		if err != nil {
-			return nil, wait, err
+			return nil, nil, wait, err
 		}
-		if lead < len(gusts) && !math.IsNaN(gusts[lead]) {
-			return round2(gusts[lead]), 0, nil
-		}
-		if gusts != nil {
-			return nil, 0, nil // the run is there, without this hour's gust
+		if e.gusts != nil {
+			// The run is there: what it lacks for this hour stays unknown.
+			if lead < len(e.gusts) && !math.IsNaN(e.gusts[lead]) {
+				gust = round2(e.gusts[lead])
+			}
+			if lead < len(e.fog) && !math.IsNaN(e.fog[lead]) {
+				fog = round2(math.Min(math.Max(e.fog[lead], 0), 1) * 100)
+			}
+			return gust, fog, 0, nil
 		}
 		run = run.Add(-3 * time.Hour)
 	}
-	return nil, 0, nil
+	return nil, nil, 0, nil
 }
 
 // runLeads are the lead hours read from a run: enough for an hour two runs back.
 const runLeads = 9
 
-// run is a MEPS run's gusts at a cell by lead hour, or nil when the archive
-// does not have the run (yet).
-func (c *Client) run(ctx context.Context, mc Cell, run time.Time) ([]float64, time.Duration, error) {
+// run is a MEPS run's gusts and fog at a cell by lead hour, its gusts nil
+// when the archive does not have the run (yet).
+func (c *Client) run(ctx context.Context, mc Cell, run time.Time) (runEntry, time.Duration, error) {
 	k := runKey{mc, run.Unix() / 3600}
 	now := c.now()
 	c.mu.Lock()
 	e, ok := c.runs[k]
 	c.mu.Unlock()
 	if ok && (e.expires.IsZero() || now.Before(e.expires)) {
-		return e.gusts, 0, nil
+		return e, 0, nil
 	}
 	select {
 	case <-time.After(c.Interval):
 	case <-ctx.Done():
-		return nil, 0, ctx.Err()
+		return runEntry{}, 0, ctx.Err()
 	}
 	at := fmt.Sprintf("%%5B0:%d%%5D%s", runLeads-1, index(0, mc.Y, mc.X))
-	vals, missing, wait, err := c.get(ctx, fmt.Sprintf("%s/meps25epsarchive/%s/meps_det_2_5km_%s.nc.ascii?x_wind_gust_10m%s,y_wind_gust_10m%s",
-		c.BaseURL, run.Format("2006/01/02"), run.Format("20060102T15Z"), at, at))
+	vals, missing, wait, err := c.get(ctx, fmt.Sprintf("%s/meps25epsarchive/%s/meps_det_2_5km_%s.nc.ascii?x_wind_gust_10m%s,y_wind_gust_10m%s,fog_area_fraction%s",
+		c.BaseURL, run.Format("2006/01/02"), run.Format("20060102T15Z"), at, at, at))
 	if err != nil {
-		return nil, wait, err
+		return runEntry{}, wait, err
 	}
 	e = runEntry{expires: now.Add(missingTTL)}
 	if !missing {
 		// A vector in the grid's axes: its length is the gust speed.
 		x, y := vals["x_wind_gust_10m"], vals["y_wind_gust_10m"]
-		e = runEntry{gusts: make([]float64, min(len(x), len(y)))}
+		e = runEntry{gusts: make([]float64, min(len(x), len(y))), fog: vals["fog_area_fraction"]}
 		for i := range e.gusts {
 			e.gusts[i] = math.Hypot(x[i], y[i])
 		}
@@ -517,7 +523,7 @@ func (c *Client) run(ctx context.Context, mc Cell, run time.Time) ([]float64, ti
 	}
 	c.runs[k] = e
 	c.mu.Unlock()
-	return e.gusts, 0, nil
+	return e, 0, nil
 }
 
 // parseASCII reads an OPeNDAP ASCII response of grids: a line

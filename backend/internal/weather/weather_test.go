@@ -120,11 +120,12 @@ func TestSeries(t *testing.T) {
 	}
 	h := hs[0]
 	// Lead 1's gust: (3, -4) × 2/2.
-	if *h.TempC != 4.25 || *h.PrecipMM != 0.4 || *h.HumidityPct != 87.3 || *h.CloudPct != 100 || *h.WindMS != 3.25 || *h.SunWM2 != 113.61 || *h.GustMS != 5 || hs[1].TempC != nil {
+	if *h.TempC != 4.25 || *h.PrecipMM != 0.4 || *h.HumidityPct != 87.3 || *h.CloudPct != 100 || *h.WindMS != 3.25 || *h.SunWM2 != 113.61 || *h.GustMS != 5 || *h.FogPct != 25 || hs[1].TempC != nil {
 		t.Fatalf("values: %+v %+v", hs[0], hs[1])
 	}
-	if *hs[2].GustMS != 12.5 {
-		t.Fatalf("lead 4's gust: %v", *hs[2].GustMS)
+	// Lead 4's fog is past the whole cell: capped. Lead 3 has none.
+	if *hs[2].GustMS != 12.5 || *hs[2].FogPct != 100 || hs[1].FogPct != nil {
+		t.Fatalf("lead 4's gust and fog: %v %v, lead 3's fog: %v", *hs[2].GustMS, *hs[2].FogPct, hs[1].FogPct)
 	}
 	if n := gustRuns.Load(); n != 1 {
 		t.Fatalf("%d requests for the 09Z run, want 1", n)
@@ -170,6 +171,11 @@ func gusts(t *testing.T, w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintf(&b, "[%d][0][0], %g\n", i, v)
 		}
 		b.WriteString("\n")
+	}
+	// Fog as a share of the cell, by lead hour.
+	b.WriteString("fog_area_fraction.fog_area_fraction[9][1][1][1]\n")
+	for i, v := range []string{"0", "0.25", "0.5", "NaN", "1.2", "0", "0", "0", "0"} {
+		fmt.Fprintf(&b, "[%d][0][0], %s\n", i, v)
 	}
 	fmt.Fprint(w, b.String())
 }

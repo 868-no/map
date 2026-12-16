@@ -519,6 +519,11 @@ export interface components {
             cloud_pct?: number;
             /**
              * Format: double
+             * @description Share of the area around the point in fog at t, %, from the same MEPS forecast run as the gust (the analysis has none)
+             */
+            fog_pct?: number;
+            /**
+             * Format: double
              * @description Strongest gust 10 m above ground, m/s, from the first hours of a MEPS forecast run (the analysis has none)
              */
             gust_ms?: number;

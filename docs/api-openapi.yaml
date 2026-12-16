@@ -445,6 +445,10 @@ components:
           description: Cloud cover, %
           format: double
           type: number
+        fog_pct:
+          description: Share of the area around the point in fog at t, %, from the same MEPS forecast run as the gust (the analysis has none)
+          format: double
+          type: number
         gust_ms:
           description: Strongest gust 10 m above ground, m/s, from the first hours of a MEPS forecast run (the analysis has none)
           format: double

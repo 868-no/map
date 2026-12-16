@@ -1,8 +1,8 @@
 // Package weather reads hourly weather at a point from MET Norway (D-133):
 // the MET Nordic analysis (a 1 km grid over the Nordic countries, one file
 // per hour, archived since 2012) for temperature, precipitation, humidity and
-// wind, and the first hours of MEPS forecast runs (2.5 km) for gusts, which
-// the analysis lacks. Both are served over OPeNDAP without a key. Only grid
+// wind, and the first hours of MEPS forecast runs (2.5 km) for gusts and fog,
+// which the analysis lacks. Both are served over OPeNDAP without a key. Only grid
 // indices are sent upstream, never a node or visitor.
 package weather
 

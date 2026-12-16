@@ -70,7 +70,7 @@ DROP INDEX IF EXISTS packet_log_source_time_idx;
 DROP INDEX IF EXISTS packet_log_type_time_idx;
 
 -- Weather at stationary routers (D-133): MET Norway's MET Nordic analysis
--- with gusts from MEPS, one row per 1 km analysis grid cell and hour, fetched once and kept for the
+-- with gusts and fog from MEPS, one row per 1 km analysis grid cell and hour, fetched once and kept for the
 -- retention period. Not mesh data: nothing on the map is derived from it, and
 -- it can always be fetched again. missing: the archive had no file for that
 -- hour when fetched_at asked.
@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS weather_hour (
     sun_wm2      REAL,
     wind_ms      REAL,
     gust_ms      REAL, -- from MEPS: NULL until its run is archived, hours late
+    fog_pct      REAL, -- from the same MEPS run (D-232)
     missing      BOOLEAN NOT NULL DEFAULT false,
     fetched_at   TIMESTAMPTZ NOT NULL,
     -- weather.rowVersion when stored: older rows lack later quantities and are fetched again.
@@ -94,6 +95,7 @@ CREATE TABLE IF NOT EXISTS weather_hour (
 -- Columns added after the table was first created.
 ALTER TABLE weather_hour ADD COLUMN IF NOT EXISTS sun_wm2 REAL;
 ALTER TABLE weather_hour ADD COLUMN IF NOT EXISTS version SMALLINT NOT NULL DEFAULT 1;
+ALTER TABLE weather_hour ADD COLUMN IF NOT EXISTS fog_pct REAL;
 
 -- Terrain heights (D-143) from Kartverket's terrain model, on a grid of
 -- 0.0005° (lat_k = round(lat / 0.0005)), for line-of-sight cross sections

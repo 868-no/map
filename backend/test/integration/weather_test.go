@@ -99,7 +99,7 @@ func TestWeatherStoreLookups(t *testing.T) {
 	if _, inc := idle.Series(ctx, cell, a, a.Add(time.Hour)); !inc {
 		t.Fatal("an unknown hour is complete")
 	}
-	store(a, 2)
+	store(a, 3)
 	if _, inc := idle.Series(ctx, cell, a, a.Add(time.Hour)); !inc {
 		t.Fatal("a queued hour was looked up in the store again")
 	}
