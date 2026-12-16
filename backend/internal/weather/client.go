@@ -323,18 +323,27 @@ func (c *Client) Run(ctx context.Context) {
 		now := c.now()
 		c.mu.Lock()
 		c.queue.Done(k)
+		kept := false
 		if err == nil {
 			exp := expiry(h, now, missing)
 			if gustFailed {
 				// Not "no run has it": ask again soon, whatever the hour's age.
 				exp = now.Add(missingTTL)
 			}
+			// An hour we hold that upstream now lacks stays as it is, and is
+			// asked for again later: when MET Norway's datasets are away the
+			// server answers 404 for every hour, and hours due again (stored
+			// by an older version, or still fresh) must not be lost to that.
+			if old, ok := c.cache.Get(k); ok && missing && !old.missing {
+				h, missing, exp, kept = old.h, false, now.Add(goneTTL), true
+			}
 			c.cache.Put(k, entry{h, missing, exp})
 		}
 		c.mu.Unlock()
 		// An hour whose gust request failed is not stored: an old hour
 		// stored without a gust counts as settled and would never get it.
-		if err == nil && !gustFailed && c.Store != nil {
+		// Nor is an hour kept over a missing answer: its row stands.
+		if err == nil && !gustFailed && !kept && c.Store != nil {
 			if err := c.Store.save(ctx, k.c, stored{h: h, missing: missing, fetched: now}); err != nil {
 				c.warn("weather store write failed", err)
 			}

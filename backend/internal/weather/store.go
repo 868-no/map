@@ -52,7 +52,8 @@ func (s *Store) save(ctx context.Context, cell Cell, st stored) error {
 		ON CONFLICT (cell_x, cell_y, valid_at) DO UPDATE
 		SET temp_c = EXCLUDED.temp_c, precip_mm = EXCLUDED.precip_mm, humidity_pct = EXCLUDED.humidity_pct, cloud_pct = EXCLUDED.cloud_pct,
 			sun_wm2 = EXCLUDED.sun_wm2, wind_ms = EXCLUDED.wind_ms, gust_ms = EXCLUDED.gust_ms, fog_pct = EXCLUDED.fog_pct, missing = EXCLUDED.missing,
-			fetched_at = EXCLUDED.fetched_at, version = EXCLUDED.version`,
+			fetched_at = EXCLUDED.fetched_at, version = EXCLUDED.version
+		WHERE NOT (EXCLUDED.missing AND NOT weather_hour.missing)`, // a missing answer never replaces an hour that has values
 		cell.X, cell.Y, h.T, h.TempC, h.PrecipMM, h.HumidityPct, h.CloudPct, h.SunWM2, h.WindMS, h.GustMS, h.FogPct, st.missing, st.fetched, rowVersion)
 	return err
 }

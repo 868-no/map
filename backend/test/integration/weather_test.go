@@ -23,8 +23,13 @@ import (
 func TestWeatherStore(t *testing.T) {
 	pool := freshDB(t)
 	var hits atomic.Int32
+	var down atomic.Bool
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
+		if down.Load() {
+			http.NotFound(w, r)
+			return
+		}
 		fmt.Fprint(w, "air_temperature_2m.air_temperature_2m[1][1][1]\n[0][0], 270.65\n\nprecipitation_amount.precipitation_amount[1][1][1]\n[0][0], 0.3\n")
 	}))
 	defer up.Close()
@@ -71,6 +76,27 @@ func TestWeatherStore(t *testing.T) {
 	}
 	if _, inc := client().Series(ctx, cell, start, end); !inc {
 		t.Fatal("an old row was served as complete")
+	}
+	// Fetched again while MET Norway's datasets are away (404 for every
+	// hour): the stored hour keeps its values, in memory and in the table.
+	down.Store(true)
+	c2 := client()
+	go c2.Run(ctx)
+	for i := 0; ; i++ {
+		var inc bool
+		if hs, inc = c2.Series(ctx, cell, start, end); !inc {
+			break
+		}
+		if i > 400 {
+			t.Fatal("never complete while upstream is away")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if len(hs) != 6 || hs[0].TempC == nil || *hs[0].TempC != -2.5 {
+		t.Fatalf("a missing answer replaced a stored hour: %+v", hs)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM weather_hour WHERE missing OR temp_c IS NULL`); n != 0 {
+		t.Fatalf("%d stored hours lost their values", n)
 	}
 }
 

@@ -140,6 +140,46 @@ func TestSeries(t *testing.T) {
 	}
 }
 
+// An hour held with values is kept when upstream later answers that it has
+// no such hour (MET Norway's datasets away: 404 for everything), and asked
+// for again later.
+func TestMissingAnswerKeepsHour(t *testing.T) {
+	var down atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if down.Load() || strings.Contains(r.URL.Path, "/meps25epsarchive/") {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, sample)
+	}))
+	defer srv.Close()
+	var clock atomic.Int64
+	at := time.Date(2026, 11, 3, 14, 0, 0, 0, time.UTC)
+	clock.Store(at.Add(30 * time.Minute).Unix())
+	c := New(srv.URL, "test")
+	c.Now, c.Interval = func() time.Time { return time.Unix(clock.Load(), 0) }, time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go c.Run(ctx)
+	cell := Cell{662, 1159}
+	if hs := fill(t, c, cell, at, at.Add(time.Hour)); len(hs) != 1 || hs[0].TempC == nil {
+		t.Fatalf("fetched: %+v", hs)
+	}
+	// The fresh hour is due again after 20 minutes, and upstream is away.
+	down.Store(true)
+	clock.Add(30 * 60)
+	if _, inc := c.Series(ctx, cell, at, at.Add(time.Hour)); !inc {
+		t.Fatal("a fresh hour was not asked for again")
+	}
+	if hs := fill(t, c, cell, at, at.Add(time.Hour)); len(hs) != 1 || hs[0].TempC == nil || *hs[0].TempC != 4.25 {
+		t.Fatalf("a missing answer replaced the hour: %+v", hs)
+	}
+	// An hour never held is still recorded as missing.
+	if hs := fill(t, c, cell, at.Add(-time.Hour), at); len(hs) != 0 {
+		t.Fatalf("an hour upstream lacks: %+v", hs)
+	}
+}
+
 // gusts serves MEPS runs at 09Z and 12Z of 1 November (the 12Z run not
 // archived yet), and checks which run and lead hour is asked for.
 var gustRuns atomic.Int32
