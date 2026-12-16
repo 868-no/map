@@ -27,6 +27,27 @@ describe('precipitation coloured by its likely form (D-216)', () => {
     expect([...container.querySelectorAll('.tchart-legend span')].map((s) => s.textContent)).toEqual(['Rain > 2 °C', 'Snow ≤ 0 °C'])
   })
 
+  it('draws a temperature chart blue under 0 °C, line and air temperature alike (D-233)', () => {
+    const below = { value: 0, color: 'blue', label: 'Below 0 °C' }
+    const air = { label: 'Weather', unit: '°C', color: 'orange', kind: 'level' as const, points: [[H, 10], [2 * H, -10]] as [number, number][] }
+    const { container } = render(<TimeChart label="Temperature" unit="°C" start={0} end={4 * H} domain={[-10, 10]} points={[[H, 5], [2 * H, -5]]} bands={[air]} below={below} />)
+    // One gradient per colour, switching to blue halfway down, where the axis crosses 0 °C.
+    const grads = [...container.querySelectorAll('linearGradient')]
+    expect(grads.map((g) => [...g.querySelectorAll('stop')].map((s) => [s.getAttribute('offset'), (s as SVGStopElement).style.stopColor]))).toEqual([
+      [['0.5', 'orange'], ['0.5', 'blue']],
+      [['0.5', 'var(--accent)'], ['0.5', 'blue']],
+    ])
+    expect((container.querySelector('path.tchart-band.level') as SVGPathElement).style.fill).toContain(grads[0].id)
+    expect((container.querySelector('path.tchart-line') as SVGPathElement).style.stroke).toContain(grads[1].id)
+    expect([...container.querySelectorAll('circle')].map((c) => (c as SVGCircleElement).style.fill)).toEqual(['var(--accent)', 'blue'])
+    expect([...container.querySelectorAll('.tchart-legend span')].map((s) => s.textContent)).toEqual(['Weather', 'Below 0 °C'])
+    // Nothing under 0 °C: the chart is as without it.
+    cleanup()
+    const warm = render(<TimeChart label="Temperature" unit="°C" start={0} end={4 * H} points={[[H, 5], [2 * H, 3]]} below={below} />)
+    expect(warm.container.querySelector('linearGradient')).toBeNull()
+    expect(warm.container.querySelector('.tchart-legend')).toBeNull()
+  })
+
   it('draws fog as an area on a 0–100 % scale of its own beside the bars (D-232)', () => {
     const rain = { label: 'Precipitation', unit: 'mm', color: 'grey', kind: 'amount' as const, points: [[H, 1]] as [number, number][] }
     const fog = { label: 'Fog', unit: '%', color: 'pink', kind: 'share' as const, domain: [0, 100] as [number, number], decimals: 0, points: [[H, 0], [2 * H, 50], [3 * H, 100]] as [number, number][] }

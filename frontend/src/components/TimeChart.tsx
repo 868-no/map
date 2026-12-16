@@ -2,7 +2,7 @@
 // whole window, so charts of one node line up and gaps show when it was
 // silent. Hovering (or touching) reads off the nearest report; charts in one
 // ChartGroup all read off the same moment.
-import { createContext, useContext, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { createContext, useContext, useId, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { formatLocal } from '../lib/time'
 
 const W = 300, H = 80 // viewBox units; the plot stretches to the panel width
@@ -70,6 +70,8 @@ export interface TimeChartProps {
   nights?: [number, number][]
   /** Lines on a second scale at the right; they never make a chart show on their own. */
   right?: RightAxis
+  /** The chart's own lines and levels are drawn in this colour where they are under `value` (frost, D-233). */
+  below?: { value: number; color: string; label: string }
 }
 
 /** The moment (ms) being inspected in a group of charts, shared by all of them. */
@@ -114,7 +116,7 @@ type Prepared = NonNullable<ReturnType<typeof prepare>>
  * included: computed once per data change, not on every pointer move (a
  * group's charts all re-render while one is hovered).
  */
-function prepare({ label, unit, points, series, start, end, decimals = 1, domain, bands: bands0, nights, right }: TimeChartProps) {
+function prepare({ label, unit, points, series, start, end, decimals = 1, domain, bands: bands0, nights, right, below }: TimeChartProps, gid: string) {
   const lines0 = (series ?? [{ label: '', color: 'var(--accent)', points: points ?? [] }]).map((l) => ({ ...l, pts: clean(l.points), right: false }))
   const all = lines0.flatMap((l) => l.pts.map((p) => ({ p, l })))
   const linesR = (right?.series ?? []).map((l) => ({ ...l, pts: clean(l.points), right: true })).filter((l) => l.pts.length > 0)
@@ -193,20 +195,39 @@ function prepare({ label, unit, points, series, start, end, decimals = 1, domain
   const rightAria = linesR.length ? `, with ${linesR.map((l) => l.label).join(' and ')} on a scale of its own from ${fmtR(Math.min(...ysR))} to ${fmtR(Math.max(...ysR))}` : ''
   const ariaLabel = main ? `${label}: ${main.label} only, ${main.pts.length} hours, from ${fmt(Math.min(...ys))} to ${fmt(Math.max(...ys))}`
     : `${label}: ${pts.length} reports, from ${fmt(Math.min(...pts.map((p) => p[1])))} to ${fmt(Math.max(...pts.map((p) => p[1])))}, latest ${fmt(last.p[1])}${bands.length ? `, with ${bands.map((b) => b.label).join(' and ')}` : ''}${rightAria}`
+  // Under `below.value` the chart's own lines and levels change colour (D-233):
+  // a vertical gradient per colour with a hard stop where the axis crosses the
+  // value, and only when something is under it.
+  const isBelow = (v: number) => !!below && v < below.value
+  const belowShown = lines0.some((l) => l.pts.some((p) => isBelow(p[1]))) || bands.some((b) => b.kind === 'level' && b.pts.some((p) => isBelow(p[1])))
+  const cut = below && belowShown ? sy(below.value) / H : 0
+  const grads = new Map<string, string>()
+  const tint = (color: string) => {
+    if (!belowShown) return color
+    if (!grads.has(color)) grads.set(color, `${gid}-${grads.size}`)
+    return `url(#${grads.get(color)})`
+  }
+  const bandEls = bands.map((b) => b.kind === 'amount'
+    ? barPaths(b).map((g) => <path key={`${b.label}-${g.key}`} d={g.d} className="tchart-band amount" style={{ fill: g.color }} />)
+    : <path key={b.label} d={bandPath(b)} className={`tchart-band ${b.kind}`} style={{ fill: b.kind === 'level' ? tint(b.color) : b.color }} />)
+  const lineEls = [...lines0, ...linesR].map((l, j) => path(l.pts, l.right ? sr : sy).map((d, k) => <path key={`${j}-${k}`} d={d} className={l.dashed ? 'tchart-line dashed' : 'tchart-line'} style={{ stroke: l.right ? l.color : tint(l.color) }} vectorEffect="non-scaling-stroke" />))
   const plot = (
     <>
+      {grads.size > 0 && <defs>{[...grads].map(([color, id]) => (
+        <linearGradient key={id} id={id} gradientUnits="userSpaceOnUse" x1={0} x2={0} y1={0} y2={H}>
+          <stop offset={cut} style={{ stopColor: color }} /><stop offset={cut} style={{ stopColor: below!.color }} />
+        </linearGradient>
+      ))}</defs>}
       {[0.25, 0.5, 0.75].map((f) => <line key={f} className="tchart-grid" x1={0} x2={W} y1={H * f} y2={H * f} />)}
-      {bands.map((b) => b.kind === 'amount'
-        ? barPaths(b).map((g) => <path key={`${b.label}-${g.key}`} d={g.d} className="tchart-band amount" style={{ fill: g.color }} />)
-        : <path key={b.label} d={bandPath(b)} className={`tchart-band ${b.kind}`} style={{ fill: b.color }} />)}
+      {bandEls}
       {/* Night dims the bands beneath it, not the lines above. */}
       {(nights ?? []).map(([a, b]) => <rect key={a} className="tchart-night" x={sx(Math.max(a, start))} y={0} width={Math.max(0, sx(Math.min(b, end)) - sx(Math.max(a, start)))} height={H} />)}
-      {[...lines0, ...linesR].map((l, j) => path(l.pts, l.right ? sr : sy).map((d, k) => <path key={`${j}-${k}`} d={d} className={l.dashed ? 'tchart-line dashed' : 'tchart-line'} style={{ stroke: l.color }} vectorEffect="non-scaling-stroke" />))}
+      {lineEls}
       {/* A dot per report on a sparse line; on a dense one, only where a report stands alone between gaps and has no line to show it. */}
-      {[...lines0, ...linesR].map((l, j) => (l.pts.length <= 40 ? l.pts : segments(l.pts).filter((seg) => seg.length === 1).map((seg) => seg[0])).map((p) =><circle key={`${j}-${p[0]}`} cx={sx(p[0])} cy={(l.right ? sr : sy)(p[1])} r={1.6} className="tchart-dot" style={{ fill: l.color }} vectorEffect="non-scaling-stroke" />))}
+      {[...lines0, ...linesR].map((l, j) => (l.pts.length <= 40 ? l.pts : segments(l.pts).filter((seg) => seg.length === 1).map((seg) => seg[0])).map((p) =><circle key={`${j}-${p[0]}`} cx={sx(p[0])} cy={(l.right ? sr : sy)(p[1])} r={1.6} className="tchart-dot" style={{ fill: !l.right && isBelow(p[1]) ? below!.color : l.color }} vectorEffect="non-scaling-stroke" />))}
     </>
   )
-  return { lines0, linesR, bands, main, y0, y1, r0, r1, span, sx, fmt, fmtR, fmtB, scale, bandAt, classOf, shownClasses, read, last, offAxis, notes, ariaLabel, plot }
+  return { lines0, linesR, bands, main, y0, y1, r0, r1, span, sx, fmt, fmtR, fmtB, scale, bandAt, classOf, shownClasses, read, last, offAxis, notes, ariaLabel, plot, belowShown }
 }
 
 export function TimeChart(props: TimeChartProps) {
@@ -217,8 +238,9 @@ export function TimeChart(props: TimeChartProps) {
   const [ownT, setOwnT] = useState<number | null>(null)
   const t = sync ? sync.t : ownT
   const setT = sync ? sync.set : setOwnT
+  const gid = `tc${useId().replace(/[^a-zA-Z0-9]/g, '')}`
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const g: Prepared | null = useMemo(() => prepare(props), [props.label, props.unit, props.points, props.series, props.start, props.end, props.decimals, props.domain, props.bands, props.nights, props.right])
+  const g: Prepared | null = useMemo(() => prepare(props, gid), [props.label, props.unit, props.points, props.series, props.start, props.end, props.decimals, props.domain, props.bands, props.nights, props.right, props.below, gid])
   if (!g) return empty ? <p className="muted small">{label}: {empty}</p> : null
   const { lines0, linesR, bands, main, y0, y1, r0, r1, span, sx, fmt, fmtR, fmtB, scale, bandAt, classOf, shownClasses, read, last, offAxis, notes } = g
   const onMove = (e: PointerEvent<HTMLDivElement>) => {
@@ -261,7 +283,7 @@ export function TimeChart(props: TimeChartProps) {
           {hover && <line className="tchart-cursor" x1={sx(hover.p[0])} x2={sx(hover.p[0])} y1={0} y2={H} vectorEffect="non-scaling-stroke" />}
         </svg>
       </div>
-      {((series && series.length > 1) || linesR.length > 0 || bands.length > 0 || !!nights?.length) && (
+      {((series && series.length > 1) || linesR.length > 0 || bands.length > 0 || !!nights?.length || g.belowShown) && (
         <div className="tchart-legend">
           {[...(series && series.length > 1 ? lines0 : []), ...linesR].map((l) => <span key={l.label}><i className={l.dashed ? 'dashed' : undefined} style={{ color: l.color, background: l.dashed ? undefined : l.color }} />{l.label}{l.right && <small className="muted"> ({props.right?.unit}, right)</small>} <small className="muted">({l.counts ? `${[...l.counts.values()].reduce((a, b) => a + b, 0)} readings` : l.pts.length})</small></span>)}
           {bands.map((b) => {
@@ -270,6 +292,7 @@ export function TimeChart(props: TimeChartProps) {
               ? cs.map((c) => <span key={`${b.label}-${c.label}`}><i className="band" style={{ background: c.color }} />{c.label}{c.hint && <small className="muted"> {c.hint}</small>}</span>)
               : <span key={b.label}><i className="band" style={{ background: b.color }} />{b.label}</span>
           })}
+          {g.belowShown && <span><i className="band" style={{ background: props.below!.color }} />{props.below!.label}</span>}
           {!!nights?.length && <span><i className="band night" />Night</span>}
           {notes.map((n) => <small key={n} className="muted">{n}</small>)}
         </div>

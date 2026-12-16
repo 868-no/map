@@ -50,6 +50,8 @@
   --precip-rain: #b09cff; --precip-sleet: #3fb9a0; --precip-snow: #e6edf3;
   /* Fog behind the same charts (D-232): a hue none of the forms or lines use. */
   --fog: var(--series-5);
+  /* A temperature chart under 0 °C (D-233). */
+  --frost: var(--series-1);
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   /* The UI scale (Settings): every size in this file is in rem, so this one
      value scales the header, rail, panels and banners, not the map. Hairline

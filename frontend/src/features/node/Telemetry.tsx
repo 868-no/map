@@ -8,6 +8,8 @@ import { NR, fmt } from './shared'
 
 type Point = [number, number | null]
 const PERCENT: [number, number] = [0, 100]
+/** Temperatures under freezing are drawn in blue (D-233). */
+const FROST = { value: 0, color: 'var(--frost)', label: 'Below 0 °C' }
 const NO_SERIES: never[] = [] // one empty series, so memos keep
 
 /** Firmware reports battery level 101 when on external power. */
@@ -120,7 +122,7 @@ export function TelemetryTab({ d, snapshot, now }: { d: NodeView; snapshot: Snap
           {hasWeather && (
             <ChartGroup>
               <TimeChart label="Voltage" unit="V" decimals={2} start={winStart} end={winEnd} bands={c.sky} nights={c.nights} />
-              <TimeChart label="Temperature" unit="°C" start={winStart} end={winEnd} bands={c.temp} />
+              <TimeChart label="Temperature" unit="°C" start={winStart} end={winEnd} bands={c.temp} below={FROST} />
               <TimeChart label="Humidity" unit="%" decimals={0} domain={PERCENT} start={winStart} end={winEnd} bands={c.humidity} />
               {windChart}
             </ChartGroup>
@@ -141,7 +143,7 @@ export function TelemetryTab({ d, snapshot, now }: { d: NodeView; snapshot: Snap
             </div>
           )}
           <TimeChart label="Uptime" unit="days" decimals={1} start={winStart} end={winEnd} points={c.uptime} />
-          <TimeChart label="Temperature" unit="°C" start={winStart} end={winEnd} points={c.envTemp} bands={c.temp} />
+          <TimeChart label="Temperature" unit="°C" start={winStart} end={winEnd} points={c.envTemp} bands={c.temp} below={FROST} />
           <TimeChart label="Humidity" unit="%" decimals={0} domain={PERCENT} start={winStart} end={winEnd} points={c.envHumidity} bands={c.humidity} />
           <TimeChart label="Pressure" unit="hPa" decimals={0} start={winStart} end={winEnd} points={c.pressure} />
           {windChart}
