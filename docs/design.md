@@ -1282,7 +1282,7 @@ It is the same map component on the same snapshot: the same nodes, links, pings,
 It moves only when the viewer moves it (drag, scroll, keyboard, a click on a marker cluster or a "+N"): no flight to a selection, a place or a route, and no following. All of those stay with the main map, unchanged, also for a node picked on the overview.
 Its first view fits the whole mesh; from then on its view is saved on its own, as the main map's is (D-111).
 It outlines the main map's view (by its four corners, so a turned map's view is drawn as it lies), always keeps north up, and has no zoom buttons, scale, coordinates or credits: the main map carries them.
-Its size is dragged at its top-right corner (arrow keys on the handle; double-click or Home resets), at least 200 × 150 px and at most 60 % of the window each way, and kept per browser; × closes it.
+Its size is dragged at its top-right corner (arrow keys on the handle; double-click or Home resets), at least 200 × 150 px and as large as the viewer likes short of the header above it and the tool rail beside it, which it never covers (the main map's zoom buttons stay on top of it), and kept per browser; × closes it.
 Phones (820 px wide or less) get neither the map nor its switch: there is no room for two.
 While open it costs a second WebGL map and ping canvas; switched off, nothing.
 Pings are placed where the main map draws their nodes (D-043), so beside a cluster disc of the overview a ring may start at the node's own position rather than on the disc.

@@ -12,15 +12,22 @@ import { clampSize, DEFAULT_SIZE, KEY_STEP, savedSize, storeSize, type Size } fr
 
 export default function Overview({ caps, snapshot }: { caps: Capabilities; snapshot: SnapshotView | undefined }) {
   const frame = useRef<HTMLDivElement>(null)
+  // The room it may grow into from its corner: up to the header and across
+  // to the tool rail, a gap short of each, so it never covers either. (The
+  // same limits as .overview's max-width and max-height in index.css.)
   const room = (): Size => {
-    const p = frame.current?.parentElement
-    return p ? { w: p.clientWidth, h: p.clientHeight } : { w: window.innerWidth, h: window.innerHeight }
+    const f = frame.current?.getBoundingClientRect(), main = frame.current?.parentElement?.getBoundingClientRect()
+    if (!f || !main) return { w: Infinity, h: Infinity }
+    const gap = f.left - main.left
+    const head = document.getElementById('topbar')?.getBoundingClientRect(), rail = document.querySelector('.rail')?.getBoundingClientRect()
+    return { w: (rail?.left ?? main.right) - gap - f.left, h: f.bottom - (head?.bottom ?? main.top) - gap }
   }
-  const [size, setSize] = useState<Size>(() => clampSize(savedSize() ?? DEFAULT_SIZE, { w: window.innerWidth, h: window.innerHeight }))
+  const [size, setSize] = useState<Size>(() => clampSize(savedSize() ?? DEFAULT_SIZE, { w: Infinity, h: Infinity }))
   // The size as the viewer set it: a smaller window only shows it smaller.
   const wanted = useRef(size)
   useEffect(() => {
     const onResize = () => setSize(clampSize(wanted.current, room()))
+    onResize() // a saved size may be more than this window has room for
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
@@ -64,7 +71,6 @@ export default function Overview({ caps, snapshot }: { caps: Capabilities; snaps
   return (
     <div ref={frame} className="overview" style={{ width: size.w, height: size.h }}>
       <MapView caps={caps} snapshot={snapshot} overview />
-      <button type="button" className="overview-close" onClick={() => useStore.getState().setToggles({ overview: false })} aria-label="Close overview map" title="Close the overview map (Layers switches it back on)">×</button>
       <button type="button" className="overview-resize" aria-label="Overview map size" title="Drag to resize the overview map (arrow keys too); double-click resets"
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
         onDoubleClick={() => set(null)} onKeyDown={onKeyDown}>
@@ -72,6 +78,8 @@ export default function Overview({ caps, snapshot }: { caps: Capabilities; snaps
           <path d="M3 1.5h7.5V9M6.5 1.5 10.5 5.5" />
         </svg>
       </button>
+      {/* Beside the handle, not in the left corner: at full height the main map's zoom buttons lie over that one. */}
+      <button type="button" className="overview-close" onClick={() => useStore.getState().setToggles({ overview: false })} aria-label="Close overview map" title="Close the overview map (Layers switches it back on)">×</button>
     </div>
   )
 }

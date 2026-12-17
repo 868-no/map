@@ -3,8 +3,6 @@ export type Size = { w: number; h: number }
 const SIZE_KEY = 'meshmap.overviewSize'
 export const DEFAULT_SIZE: Size = { w: 340, h: 260 }
 const MIN_SIZE: Size = { w: 200, h: 150 }
-/** The most of the window, each way, the overview may take from the main map. */
-const MAX_SHARE = 0.6
 export const KEY_STEP = 20
 
 export function savedSize(): Size | null {
@@ -25,8 +23,8 @@ export function storeSize(s: Size | null) {
   }
 }
 
-/** Within its limits: no smaller than is usable, and leaving the main map most of the window. */
-export function clampSize(s: Size, within: Size): Size {
-  const fit = (v: number, min: number, room: number) => Math.round(Math.min(Math.max(v, min), Math.max(min, room * MAX_SHARE)))
-  return { w: fit(s.w, MIN_SIZE.w, within.w), h: fit(s.h, MIN_SIZE.h, within.h) }
+/** Within its limits: no smaller than is usable, no larger than the room it has (up to the header and the tool rail). */
+export function clampSize(s: Size, room: Size): Size {
+  const fit = (v: number, min: number, max: number) => Math.round(Math.min(Math.max(v, min), Math.max(min, max)))
+  return { w: fit(s.w, MIN_SIZE.w, room.w), h: fit(s.h, MIN_SIZE.h, room.h) }
 }

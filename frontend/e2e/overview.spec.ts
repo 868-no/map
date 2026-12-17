@@ -116,6 +116,7 @@ test('the overview shows the same nodes at its own zoom and never moves by itsel
 
 test('the overview is resizable, remembers its size and view, and closes', async ({ page }) => {
   await open(page)
+  await page.getByRole('button', { name: 'Layers', exact: true }).click() // close the panel: it lies over a large overview's corner
   const frame = page.locator('.overview')
   const before = (await frame.boundingBox())!
   const handle = (await frame.getByRole('button', { name: 'Overview map size' }).boundingBox())!
@@ -132,6 +133,25 @@ test('the overview is resizable, remembers its size and view, and closes', async
   await frame.getByRole('button', { name: 'Overview map size' }).focus()
   await page.keyboard.press('ArrowLeft')
   await expect.poll(async () => (await frame.boundingBox())!.width).toBe(before.width + 100)
+
+
+  // Dragged as far as it goes, it stops short of the header and the tool rail.
+  const grip = (await frame.getByRole('button', { name: 'Overview map size' }).boundingBox())!
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(1439, 1, { steps: 5 })
+  await page.mouse.up()
+  const full = (await frame.boundingBox())!, head = (await page.locator('#topbar').boundingBox())!, rail = (await page.locator('.rail').boundingBox())!
+  expect(full.y).toBeGreaterThanOrEqual(head.y + head.height)
+  expect(full.y).toBeLessThan(head.y + head.height + 20)
+  expect(full.x + full.width).toBeLessThanOrEqual(rail.x)
+  expect(full.x + full.width).toBeGreaterThan(rail.x - 20)
+  // Its close button is clear of the main map's zoom buttons, which lie over that corner.
+  await frame.getByRole('button', { name: 'Close overview map' }).click({ trial: true })
+  await frame.getByRole('button', { name: 'Overview map size' }).dblclick() // back to the default size
+  await expect.poll(async () => (await frame.boundingBox())!.width).toBe(before.width)
+  await frame.getByRole('button', { name: 'Overview map size' }).press('ArrowRight')
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight')
 
   await page.evaluate((c) => (window as unknown as Hooks).__meshmapOverview!.map.jumpTo({ center: c, zoom: 6.5 }), TRD)
   const moved = await view(page, '__meshmapOverview')
