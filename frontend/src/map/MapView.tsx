@@ -1,8 +1,8 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import * as maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { MapLibreOverlay } from '@deck.gl/maplibre'
-import { ScatterplotLayer } from '@deck.gl/layers'
+import { PathLayer, ScatterplotLayer } from '@deck.gl/layers'
 import type { Layer, PickingInfo } from '@deck.gl/core'
 import type { Capabilities } from '../api/types'
 import type { Edge, MeshNode, SnapshotView } from '../derive/views'
@@ -24,6 +24,7 @@ import { useTheme, type Theme } from '../theme'
 import { PALETTES, type MapPalette } from './palette'
 import { useRegions } from './regions'
 import { create } from 'zustand'
+import { mainViewOutline, useMainView, type Outline } from './mainView'
 
 /**
  * The hover tooltip has its own tiny store: it changes at pointer rate, and
@@ -31,10 +32,11 @@ import { create } from 'zustand'
  * layer memos) on every move over a marker.
  */
 type Hover = { x: number; y: number; text: string } | null
-const useHover = create<{ hover: Hover }>(() => ({ hover: null }))
-const setHover = (hover: Hover) => useHover.setState({ hover })
+const hoverStore = () => create<{ hover: Hover }>(() => ({ hover: null }))
+/** One per map: the overview (D-235) shows its own tooltip. */
+const mainHover = hoverStore(), overviewHover = hoverStore()
 
-function MapTooltip() {
+function MapTooltip({ useHover }: { useHover: typeof mainHover }) {
   const hover = useHover((s) => s.hover)
   if (!hover) return null
   return (
@@ -60,6 +62,8 @@ function startLon(width: number, zoom: number): number {
 // The map view (centre and zoom) is remembered per browser (D-111): a
 // convenience, so storage errors only mean starting afresh.
 const VIEW_KEY = 'meshmap.view'
+/** The overview's own view (D-235), kept apart from the main map's. */
+const OVERVIEW_VIEW_KEY = 'meshmap.overviewView'
 /**
  * Whether the map may turn (D-200). Mouse drag never rotates it; locked, a
  * two-finger twist and Shift+arrow keys don't either, and a turned map
@@ -76,19 +80,19 @@ function lockNorth(map: maplibregl.Map, locked: boolean) {
   }
 }
 
-function savedView(): { center: [number, number]; zoom: number } | null {
+function savedView(key: string): { center: [number, number]; zoom: number } | null {
   try {
-    const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? 'null') as { lng?: number; lat?: number; zoom?: number } | null
+    const v = JSON.parse(localStorage.getItem(key) ?? 'null') as { lng?: number; lat?: number; zoom?: number } | null
     if (!v || ![v.lng, v.lat, v.zoom].every((x) => typeof x === 'number' && Number.isFinite(x))) return null
     return { center: [v.lng!, Math.max(-85, Math.min(85, v.lat!))], zoom: v.zoom! }
   } catch {
     return null
   }
 }
-function saveView(map: maplibregl.Map) {
+function saveView(map: maplibregl.Map, key: string) {
   try {
     const c = map.getCenter()
-    localStorage.setItem(VIEW_KEY, JSON.stringify({ lng: +c.lng.toFixed(5), lat: +c.lat.toFixed(5), zoom: +map.getZoom().toFixed(2) }))
+    localStorage.setItem(key, JSON.stringify({ lng: +c.lng.toFixed(5), lat: +c.lat.toFixed(5), zoom: +map.getZoom().toFixed(2) }))
   } catch {
     /* storage unavailable: the view is not remembered */
   }
@@ -107,7 +111,15 @@ const startPadding = () => {
 interface Props {
   caps: Capabilities
   snapshot: SnapshotView | undefined
-  onPositions: (pos: Map<string, [number, number]>) => void
+  /** Where the markers are drawn, for the pings: the main map's only. */
+  onPositions?: (pos: Map<string, [number, number]>) => void
+  /**
+   * The overview (D-235): a second, smaller map of the same data, layers,
+   * filters and selection at a zoom of its own. It moves only when the viewer
+   * moves it: no flight to a selection, place or route, and no following. It
+   * has no controls of its own, stays north up, and outlines the main map's view.
+   */
+  overview?: boolean
 }
 
 // Links are drawn thin (client links thinnest), so hover and click are given a
@@ -134,11 +146,22 @@ function probeLayer(probe: [number, number], palette: MapPalette) {
   })
 }
 
+/** The main map's view, outlined on the overview (D-235). */
+function mainViewLayer(outline: Outline, palette: MapPalette) {
+  return new PathLayer<Outline>({
+    id: 'main-view', ...OVER_MARKERS, data: [outline], getPath: (o) => [...o, o[0]], widthUnits: 'pixels', getWidth: 1.5,
+    getColor: [...palette.text, 220], jointRounded: true, pickable: false,
+  })
+}
+
 /**
  * Memoised: its props change with the snapshot, while the app around it
  * re-renders on every fetch state of each live rebuild.
  */
-export default memo(function MapView({ caps, snapshot, onPositions }: Props) {
+export default memo(function MapView({ caps, snapshot, onPositions, overview = false }: Props) {
+  const useHover = overview ? overviewHover : mainHover
+  const setHover = useCallback((hover: Hover) => useHover.setState({ hover }), [useHover])
+  const viewKey = overview ? OVERVIEW_VIEW_KEY : VIEW_KEY
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
   const startView = useRef<{ center: maplibregl.LngLat; zoom: number } | null>(null) // the view the map opened on
@@ -180,26 +203,32 @@ export default memo(function MapView({ caps, snapshot, onPositions }: Props) {
           style,
           // All of Norway in view at start, clear of the tool rail (D-074).
           bounds: NORWAY_BOUNDS,
-          fitBoundsOptions: { padding: startPadding() },
+          fitBoundsOptions: { padding: overview ? 8 : startPadding() },
           // Built-in attribution renders provider HTML through MapLibre's
           // DOM.sanitize (GHSA-jrc7-96c5-q579 in <= 6.4.0); render static credit instead.
           attributionControl: false,
           maxPitch: 0,
           dragRotate: false,
         })
-        lockNorth(map, useStore.getState().toggles.northUp)
+        lockNorth(map, overview || useStore.getState().toggles.northUp)
         // The box's centre lies over Sweden (Finnmark reaches 31°E): keep its
         // zoom, but move the view west towards the country's mass as far as
         // the whole country stays in view (D-074).
-        map.jumpTo({ center: [startLon(map.getContainer().clientWidth, map.getZoom()), map.getCenter().lat] })
+        if (!overview) map.jumpTo({ center: [startLon(map.getContainer().clientWidth, map.getZoom()), map.getCenter().lat] })
         // The view this browser last left the map at, if any, wins (D-111):
         // then there is no fit to the data on load.
-        const saved = savedView()
+        const saved = savedView(viewKey)
         if (saved) map.jumpTo(saved)
         else startView.current = { center: map.getCenter(), zoom: map.getZoom() }
-        map.on('moveend', () => saveView(map))
-        map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left')
-        map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left')
+        map.on('moveend', () => saveView(map, viewKey))
+        if (!overview) {
+          map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left')
+          map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left')
+          // What the main map shows, for the overview's outline (D-235).
+          const outline = () => useMainView.setState({ outline: mainViewOutline(map) })
+          map.on('move', outline)
+          map.on('load', outline)
+        }
         map.on('mousemove', (e: maplibregl.MapMouseEvent) => {
           const el = coords.current
           if (!el) return
@@ -237,7 +266,7 @@ export default memo(function MapView({ caps, snapshot, onPositions }: Props) {
         map.on('load', () => setReady(true))
         mapRef.current = map
         overlayRef.current = overlay
-        installTestHook(map, () => meshLayers.current, (x, y) => {
+        installTestHook(overview ? '__meshmapOverview' : '__meshmap', map, () => meshLayers.current, (x, y) => {
           const info = overlay.pickObject({ x, y, radius: 0 })
           if (!info?.layer) return null
           const o = info.object as { node?: { id?: string } } | undefined
@@ -251,6 +280,7 @@ export default memo(function MapView({ caps, snapshot, onPositions }: Props) {
       mapRef.current = null
       overlayRef.current = null
       pingOverlayRef.current = null
+      if (!overview) useMainView.setState({ outline: null })
       // Not ready until the new map loads: the layer and click effects then
       // run again for it, instead of staying bound to the removed one.
       setReady(false)
@@ -271,8 +301,8 @@ export default memo(function MapView({ caps, snapshot, onPositions }: Props) {
   // Keep north up, or let the map turn (D-200).
   useEffect(() => {
     const map = mapRef.current
-    if (ready && map) lockNorth(map, toggles.northUp)
-  }, [ready, toggles.northUp])
+    if (ready && map) lockNorth(map, overview || toggles.northUp)
+  }, [ready, toggles.northUp, overview])
 
   // Basemap layer groups the viewer switched on or off.
   useEffect(() => {
@@ -341,7 +371,7 @@ export default memo(function MapView({ caps, snapshot, onPositions }: Props) {
     return linkGeometry(edges, drawnPos, roles).filter((g) => (g.mqtt ? toggles.mqttLinks : g.infra ? toggles.infraLinks : toggles.otherLinks))
   }, [snapshot, drawnPos, roles, filters.minConfidence, filters.evidence, toggles.infraLinks, toggles.otherLinks, toggles.mqttLinks, toggles.inferred]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => onPositions(drawnPos), [drawnPos, onPositions])
+  useEffect(() => onPositions?.(drawnPos), [drawnPos, onPositions])
   // Moved nodes are drawn where they were when the packet was heard, with a
   // ring there and a dashed line to where they are now (D-073).
   // Only while a route is drawn.
@@ -444,16 +474,24 @@ export default memo(function MapView({ caps, snapshot, onPositions }: Props) {
   useEffect(() => {
     const overlay = overlayRef.current
     if (!ready || !overlay) return
-    const show = (probe: [number, number] | null, place: PlaceMark | null) => {
-      const layers = [...baseLayers, ...(place && place.ring !== false ? [placeLayer(place, palette)] : []), ...(probe ? [probeLayer(probe, palette)] : [])]
+    const show = () => {
+      const { probe, place } = useStore.getState()
+      const outline = overview ? useMainView.getState().outline : null
+      const layers = [...baseLayers, ...(outline ? [mainViewLayer(outline, palette)] : []), ...(place && place.ring !== false ? [placeLayer(place, palette)] : []), ...(probe ? [probeLayer(probe, palette)] : [])]
       overlay.setProps({ layers })
       meshLayers.current = layers // the e2e hook sees the probe too
     }
-    show(useStore.getState().probe, useStore.getState().place)
-    return useStore.subscribe((s, prev) => {
-      if (s.probe !== prev.probe || s.place !== prev.place) show(s.probe, s.place)
+    show()
+    const offStore = useStore.subscribe((s, prev) => {
+      if (s.probe !== prev.probe || s.place !== prev.place) show()
     })
-  }, [ready, baseLayers, palette])
+    // The overview redraws its outline as the main map moves.
+    const offView = overview ? useMainView.subscribe(show) : undefined
+    return () => {
+      offStore()
+      offView?.()
+    }
+  }, [ready, baseLayers, palette, overview])
 
   // Animation loop, in the ping canvas: runs (~30 fps) only while pings are
   // alive and starts when one is added. Idle, it only probes for a frame
@@ -570,11 +608,12 @@ export default memo(function MapView({ caps, snapshot, onPositions }: Props) {
     }
     map.on('click', onClick)
     return () => void map.off('click', onClick)
-  }, [ready, select])
+  }, [ready, select, setHover])
 
   const routeFrame = useMemo(() => (routeLp && route?.length ? { key: routeLp, points: route.flatMap((r) => [r.from, r.to]) } : null), [routeLp, route])
   const place = useStore((s) => s.place)
-  const camera = useCamera(mapRef, container, { pos, selection, route: routeFrame, place, ready })
+  // The overview is given nothing to go to: it moves only by hand (D-235).
+  const camera = useCamera(mapRef, container, overview ? { pos, selection: null, route: null, place: null, ready, small: true } : { pos, selection, route: routeFrame, place, ready })
   const { fit } = camera
   zoomTo.current = camera.zoomTo
   // On page load, fit the map to the data once its markers are placed (D-074):
@@ -589,21 +628,36 @@ export default memo(function MapView({ caps, snapshot, onPositions }: Props) {
     fittedOnLoad.current = true
     const s = startView.current
     const unmoved = !!s && Math.abs(map.getZoom() - s.zoom) < 0.01 && map.getCenter().distanceTo(s.center) < 100
+    // The overview has no view of its own yet: it opens on the whole mesh.
+    if (overview) return void (unmoved && fit(0))
     if (!selection && unmoved) fit(1200) // a smooth zoom from Norway to the mesh
-  }, [ready, pos, selection, fit]) // ready: the data can arrive before the map exists
+  }, [ready, pos, selection, fit, overview]) // ready: the data can arrive before the map exists
 
   return (
     <div className="map-wrap">
-      <div ref={container} className="map" role="region" aria-label="Mesh map" />
+      <div ref={container} className="map" role="region" aria-label={overview ? 'Overview map' : 'Mesh map'} />
+      {!overview && <MapChrome error={error} fit={fit} canFit={pos.size > 0} northUp={toggles.northUp} resetNorth={() => mapRef.current?.resetNorth({ duration: 400 })} needle={needle} coords={coords} kartverket={regionsOn} />}
+      <MapTooltip useHover={useHover} />
+    </div>
+  )
+})
+
+/** What only the main map carries: its buttons, the pointer's coordinates and the credits. */
+function MapChrome({ error, fit, canFit, northUp, resetNorth, needle, coords, kartverket }: {
+  error: string | null; fit: () => void; canFit: boolean; northUp: boolean; resetNorth: () => void
+  needle: RefObject<SVGSVGElement | null>; coords: RefObject<HTMLDivElement | null>; kartverket: boolean
+}) {
+  return (
+    <>
       {error && <div className="banner error">Map unavailable: {error}. Is the basemap built (scripts/basemap_import.sh)?</div>}
       <div className="fit-ctrl maplibregl-ctrl maplibregl-ctrl-group">
-        <button type="button" onClick={() => fit()} disabled={pos.size === 0} aria-label="Fit to data" title="Fit map to nodes with positions">
+        <button type="button" onClick={() => fit()} disabled={!canFit} aria-label="Fit to data" title="Fit map to nodes with positions">
           <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
             <path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" />
           </svg>
         </button>
-        {!toggles.northUp && (
-          <button type="button" onClick={() => mapRef.current?.resetNorth({ duration: 400 })} aria-label="Reset north" title="Turn the map so north is up">
+        {!northUp && (
+          <button type="button" onClick={resetNorth} aria-label="Reset north" title="Turn the map so north is up">
             {/* The needle points north wherever the map is turned. */}
             <svg ref={needle} viewBox="0 0 20 20" width="18" height="18" aria-hidden>
               <path d="M10 1.5 14.5 10h-9z" fill="var(--err)" />
@@ -616,14 +670,13 @@ export default memo(function MapView({ caps, snapshot, onPositions }: Props) {
       <div className="attribution">
         <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">© OpenMapTiles</a>{' '}
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
-        {regionsOn && (
+        {kartverket && (
           <>
             {' '}
             <a href="https://www.kartverket.no/" target="_blank" rel="noreferrer">© Kartverket</a>
           </>
         )}
       </div>
-      <MapTooltip />
-    </div>
+    </>
   )
-})
+}

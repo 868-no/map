@@ -1039,6 +1039,7 @@ UI chrome floats over the map, which runs edge to edge and never resizes (checke
 - **Layers panel, Map:** Borders, Major roads, Land cover and parks, Minor roads and rail, City and country names (on); Rivers and streams, Buildings, Local place names (villages, hamlets, suburbs, neighbourhoods), Peaks, Road names and numbers, Water names (off).
   Towns count as cities because OpenStreetMap classes most Norwegian cities as towns; the tiles carry no county names.
   Water and background are always drawn (D-022, D-083).
+  "Overview map" (off; not offered on phones) opens the second map of §7.10 (D-235).
 - **Regions (landsdeler)**, off by default: Nord-Norge (Nordland, Troms, Finnmark), Trøndelag, Vestlandet (Rogaland, Vestland, Møre og Romsdal), Østlandet (Oslo, Akershus, Østfold, Buskerud, Vestfold, Telemark, Innlandet) and Sørlandet (Agder), following Store norske leksikon and Wikipedia; the regions have no formal status, and moving a county is one line in `scripts/regions.js`.
   Kartverket's 2024 county boundaries (CC BY 4.0) are dissolved by `scripts/regions.sh` into `frontend/src/assets/regions.geojson`, fetched only once the layer is on.
   Each region is an unfilled outline drawn inset inside its own region (neighbours' borders run side by side), beneath everything and not pickable; names sit at hand-picked inland points and give way to node names from zoom 9.
@@ -1275,6 +1276,16 @@ The `DEFAULT_MAP_*` settings no longer set the start view.
 "Fit to data" fits the drawn markers again on demand (D-074).
 Fitting, flying to a node and framing a route keep content clear of the header and the open panel (D-082).
 While a node stays selected, the view follows it when its position changes (a new reported position, a refined estimate): it pans by the node's move, so the node stays where it was on screen, wherever the viewer had panned it; a move that lands while the view is moving (a drag, the first flight) is followed when the movement ends (D-210).
+
+**Overview map (D-235).** Layers → Map → "Overview map" (off by default, kept with the layer choices) opens a second, smaller map in the bottom-left corner, above the scale bar and beneath the panel, so the main map can stay on a local area while the overview shows the region and where distant traffic comes from.
+It is the same map component on the same snapshot: the same nodes, links, pings, route, reach, filters, layer choices, theme and selection, with markers and names clustered for its own zoom.
+It moves only when the viewer moves it (drag, scroll, keyboard, a click on a marker cluster or a "+N"): no flight to a selection, a place or a route, and no following. All of those stay with the main map, unchanged, also for a node picked on the overview.
+Its first view fits the whole mesh; from then on its view is saved on its own, as the main map's is (D-111).
+It outlines the main map's view (by its four corners, so a turned map's view is drawn as it lies), always keeps north up, and has no zoom buttons, scale, coordinates or credits: the main map carries them.
+Its size is dragged at its top-right corner (arrow keys on the handle; double-click or Home resets), at least 200 × 150 px and at most 60 % of the window each way, and kept per browser; × closes it.
+Phones (820 px wide or less) get neither the map nor its switch: there is no room for two.
+While open it costs a second WebGL map and ping canvas; switched off, nothing.
+Pings are placed where the main map draws their nodes (D-043), so beside a cluster disc of the overview a ring may start at the node's own position rather than on the disc.
 
 ### 7.11 URL state and permanent links
 

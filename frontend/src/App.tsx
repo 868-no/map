@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import MapView from './map/MapView'
+import Overview from './map/Overview'
+import { useWide } from './lib/wide'
 import { setPingPositions } from './map/pings'
 import { LiveIndicator, PeriodPanel } from './timeline/Timeline'
 import { usePwa } from './pwa'
@@ -41,6 +43,9 @@ export default function App() {
   const theme = useTheme()
   useEffect(() => applyTheme(theme), [theme])
   const uiScale = useStore((s) => s.toggles.uiScale)
+  // The overview map (D-235), where there is room for one.
+  const overview = useStore((s) => s.toggles.overview)
+  const wide = useWide()
   useEffect(() => applyUiScale(uiScale), [uiScale])
   const onPositions = useCallback((pos: Map<string, [number, number]>) => {
     geo.current = pos
@@ -177,6 +182,7 @@ export default function App() {
           <Counters counts={counts} />
         </header>
         <MapView caps={caps.data} snapshot={snap.data} onPositions={onPositions} />
+        {overview && wide && <Overview caps={caps.data} snapshot={snap.data} />}
         <Dock open={panel} onClose={closePanel}>
           {panel === 'nodes' && <NodeList snapshot={snap.data} />}
           {panel === 'details' && (sel?.kind === 'node' ? <NodePanel id={sel.id} snapshot={snap.data} /> : linkSel ? <EdgePanel a={linkSel.src} b={linkSel.dst} mqtt={!!linkSel.mqtt} snapshot={snap.data} /> : <div className="panel muted">Select a node or link on the map, or find one under Nodes.</div>)}

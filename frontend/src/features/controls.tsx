@@ -7,6 +7,7 @@ import { PALETTES } from '../map/palette'
 import { useTheme } from '../theme'
 import { BASEMAP_GROUPS } from '../map/layers'
 import { roleLabel } from '../lib/deviceNames'
+import { useWide } from '../lib/wide'
 
 const TYPES = ['nodeinfo', 'position', 'telemetry', 'neighborinfo', 'traceroute', 'text', 'routing', 'direct_message', 'encrypted', 'store_forward', 'node_status', 'mapreport', 'other']
 export const TYPE_LABEL: Record<string, string> = { mapreport: 'map report', direct_message: 'direct message', store_forward: 'store & forward', node_status: 'node status' }
@@ -33,6 +34,7 @@ export function activeFilters(f: Filters): number {
 export function LayersPanel() {
   const t = useStore((s) => s.toggles)
   const setT = useStore((s) => s.setToggles)
+  const wide = useWide()
   // Each switch explains its data in a tooltip (title) shown on hover.
   const check = (label: string, on: boolean, change: (v: boolean) => void, info: string, disabled = false) => (
     <label key={label} className={disabled ? 'muted' : undefined} title={info}>
@@ -62,6 +64,9 @@ export function LayersPanel() {
       {BASEMAP_GROUPS.map((g) => check(g.label, t.basemap[g.id], (v) => setT({ basemap: { [g.id]: v } }), g.info))}
       {check('Regions (landsdeler)', t.regions, (v) => setT({ regions: v }),
         'Norway\'s five regions: Nord-Norge (Nordland, Troms, Finnmark), Trøndelag, Vestlandet (Rogaland, Vestland, Møre og Romsdal), Østlandet (Oslo, Akershus, Østfold, Buskerud, Vestfold, Telemark, Innlandet) and Sørlandet (Agder). Outlines drawn just inside each region (no fill), named at overview zooms. Boundaries from Kartverket\'s county data (CC BY 4.0), simplified.')}
+      {/* Not on phones: there is no room for a second map (D-235). */}
+      {wide && check('Overview map', t.overview, (v) => setT({ overview: v }),
+        'A second, smaller map in the bottom-left corner, showing the same data, layers and selection at a zoom of its own: keep the main map on your local area and this one on the whole region, to see where traffic comes from. It moves only when you move it, and outlines what the main map shows. Drag its top-right corner to resize it.')}
     </div>
   )
 }

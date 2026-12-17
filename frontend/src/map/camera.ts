@@ -7,6 +7,9 @@ import { MARKER_CLUSTER_MAX_ZOOM } from './markerClusters'
 
 type LngLat = [number, number]
 
+/** Room around what the overview map frames (D-235): it is too small for the main map's margins. */
+const SMALL_PADDING = 20
+
 /** Frames a fly-to waits for the panel that a selection opens (about 0.2 s). */
 const PANEL_WAIT_FRAMES = 12
 
@@ -36,7 +39,9 @@ export function useCamera(
   container: RefObject<HTMLDivElement | null>,
   // ready: the map has loaded. The effects below run again then, as the data
   // can arrive before the map exists (mapRef is not reactive).
-  { pos, selection, route, place, ready }: { pos: Map<string, LngLat>; selection: Selection; route: { key: string; points: LngLat[] } | null; place: PlaceMark | null; ready: boolean },
+  // small: the overview map (D-235), a few hundred pixels across with nothing
+  // over it: fit and zoomTo leave a narrow margin only.
+  { pos, selection, route, place, ready, small = false }: { pos: Map<string, LngLat>; selection: Selection; route: { key: string; points: LngLat[] } | null; place: PlaceMark | null; ready: boolean; small?: boolean },
 ): { fit: (duration?: number) => void; zoomTo: (points: LngLat[]) => void } {
   const fit = useCallback(
     (duration = 600) => {
@@ -45,9 +50,9 @@ export function useCamera(
       const b = new maplibregl.LngLatBounds()
       pos.forEach((p) => b.extend(p))
       const c = covered(container.current)
-      map.fitBounds(b, { padding: { top: 30 + c.top, left: 60, right: 60 + c.right, bottom: 60 + c.bottom }, maxZoom: 12, duration })
+      map.fitBounds(b, { padding: small ? SMALL_PADDING : { top: 30 + c.top, left: 60, right: 60 + c.right, bottom: 60 + c.bottom }, maxZoom: 12, duration })
     },
-    [mapRef, container, pos],
+    [mapRef, container, pos, small],
   )
 
   // Zoom in to a marker cluster's members (D-204): far enough that they
@@ -59,11 +64,11 @@ export function useCamera(
       const b = new maplibregl.LngLatBounds()
       points.forEach((p) => b.extend(p))
       const c = covered(container.current)
-      const cam = map.cameraForBounds(b, { padding: { top: 40 + c.top, left: 60, right: 60 + c.right, bottom: 60 + c.bottom }, maxZoom: 13 })
+      const cam = map.cameraForBounds(b, { padding: small ? SMALL_PADDING : { top: 40 + c.top, left: 60, right: 60 + c.right, bottom: 60 + c.bottom }, maxZoom: 13 })
       if (!cam) return
       map.easeTo({ center: cam.center, zoom: Math.max(cam.zoom ?? 0, MARKER_CLUSTER_MAX_ZOOM, map.getZoom()), duration: 600 })
     },
-    [mapRef, container],
+    [mapRef, container, small],
   )
 
   // Fly to a selected node once per selection, centred in the area the side
