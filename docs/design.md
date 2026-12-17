@@ -1281,7 +1281,7 @@ While a node stays selected, the view follows it when its position changes (a ne
 It is the same map component on the same snapshot: the same nodes, links, pings, route, reach, filters, layer choices, theme and selection, with markers and names clustered for its own zoom.
 It moves only when the viewer moves it (drag, scroll, keyboard, a click on a marker cluster or a "+N"): no flight to a selection, a place or a route, and no following. All of those stay with the main map, unchanged, also for a node picked on the overview.
 Its first view fits the whole mesh; from then on its view is saved on its own, as the main map's is (D-111).
-It outlines the main map's view (by its four corners, so a turned map's view is drawn as it lies), always keeps north up, and has no zoom buttons, scale, coordinates or credits: the main map carries them.
+It outlines the main map's view (by its four corners, so a turned map's view is drawn as it lies; Settings → Map → "Outline the main view on the overview map", on by default, hides the frame), always keeps north up, and has no zoom buttons, scale, coordinates or credits: the main map carries them.
 Its size is dragged at its top-right corner (arrow keys on the handle; double-click or Home resets), at least 200 × 150 px and as large as the viewer likes short of the header above it and the tool rail beside it, which it never covers (the main map's zoom buttons stay on top of it), and kept per browser; × closes it.
 Phones (820 px wide or less) get neither the map nor its switch: there is no room for two.
 While open it costs a second WebGL map and ping canvas; switched off, nothing.

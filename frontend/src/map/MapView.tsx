@@ -468,6 +468,8 @@ export default memo(function MapView({ caps, snapshot, onPositions, overview = f
     [buildMeshLayers, markers, shownLinks, selection, dimBy, layerToggles, zoom, clusters, exploded, route, routeGhosts, palette, regions, reach],
   )
 
+  // The overview outlines the main map's view, unless Settings switched that off (D-235).
+  const outlined = overview && toggles.overviewFrame
   // The mesh layers change only with data, filters and selection; the
   // marker where the selected link's cross section is hovered (D-143)
   // follows the store without re-rendering the map at every step.
@@ -476,7 +478,7 @@ export default memo(function MapView({ caps, snapshot, onPositions, overview = f
     if (!ready || !overlay) return
     const show = () => {
       const { probe, place } = useStore.getState()
-      const outline = overview ? useMainView.getState().outline : null
+      const outline = outlined ? useMainView.getState().outline : null
       const layers = [...baseLayers, ...(outline ? [mainViewLayer(outline, palette)] : []), ...(place && place.ring !== false ? [placeLayer(place, palette)] : []), ...(probe ? [probeLayer(probe, palette)] : [])]
       overlay.setProps({ layers })
       meshLayers.current = layers // the e2e hook sees the probe too
@@ -486,12 +488,12 @@ export default memo(function MapView({ caps, snapshot, onPositions, overview = f
       if (s.probe !== prev.probe || s.place !== prev.place) show()
     })
     // The overview redraws its outline as the main map moves.
-    const offView = overview ? useMainView.subscribe(show) : undefined
+    const offView = outlined ? useMainView.subscribe(show) : undefined
     return () => {
       offStore()
       offView?.()
     }
-  }, [ready, baseLayers, palette, overview])
+  }, [ready, baseLayers, palette, outlined])
 
   // Animation loop, in the ping canvas: runs (~30 fps) only while pings are
   // alive and starts when one is added. Idle, it only probes for a frame

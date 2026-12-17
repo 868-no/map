@@ -5,6 +5,7 @@ import { DEFAULT_MAX_NODES, MAX_NODES_RANGE, UI_SCALES, useStore } from '../stat
 import type { ThemeChoice } from '../theme'
 import { API_DOCS_URL, LICENSE_HREF, PRIVACY_URL, REVISION_HREF, SOURCE_HREF, SOURCE_REVISION } from '../links'
 import { resetEverything } from '../reset'
+import { useWide } from '../lib/wide'
 
 const THEMES: [ThemeChoice, string][] = [['system', 'Auto'], ['light', 'Light'], ['dark', 'Dark']]
 
@@ -74,10 +75,12 @@ function UiScale() {
   )
 }
 
-/** Whether the map may turn at all (D-200), north up by default; and whether overlapping markers group (D-218). */
+/** Whether the map may turn at all (D-200), north up by default; whether overlapping markers group (D-218); and whether the overview map frames the main view (D-235). */
 function MapSettings() {
   const on = useStore((s) => s.toggles.northUp)
   const clusters = useStore((s) => s.toggles.markerClusters)
+  const frame = useStore((s) => s.toggles.overviewFrame)
+  const wide = useWide()
   const setT = useStore((s) => s.setToggles)
   return (
     <>
@@ -86,6 +89,13 @@ function MapSettings() {
       <p className="muted small">The map never turns. Switch off to let a two-finger twist or Shift+arrow keys rotate it.</p>
       <label><input type="checkbox" checked={clusters} onChange={(e) => setT({ markerClusters: e.target.checked })} /> Group overlapping markers</label>
       <p className="muted small">Below zoom 10, markers that overlap are one disc with their count. Switch off to draw every marker on its own at any zoom.</p>
+      {/* Phones have no overview map (D-235). */}
+      {wide && (
+        <>
+          <label><input type="checkbox" checked={frame} onChange={(e) => setT({ overviewFrame: e.target.checked })} /> Outline the main view on the overview map</label>
+          <p className="muted small">The overview map (Layers) frames the area the main map shows. Switch off to hide the frame.</p>
+        </>
+      )}
     </>
   )
 }

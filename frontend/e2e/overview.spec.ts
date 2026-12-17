@@ -91,6 +91,13 @@ test('the overview shows the same nodes at its own zoom and never moves by itsel
   expect(Math.max(...lats)).toBeGreaterThan(TRD[1])
   expect(Math.min(...lats)).toBeGreaterThan(OSLO[1] + 2) // a local view: nowhere near Oslo
   expect(await page.evaluate(() => (window as unknown as Hooks).__meshmap.layers().some((l) => l.id === 'main-view'))).toBe(false)
+  // Settings can hide the frame, and bring it back.
+  const framed = () => page.evaluate(() => (window as unknown as Hooks).__meshmapOverview!.layers().some((l) => l.id === 'main-view'))
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByLabel('Outline the main view on the overview map').uncheck()
+  await expect.poll(framed).toBe(false)
+  await page.getByLabel('Outline the main view on the overview map').check()
+  await expect.poll(framed).toBe(true)
 
   // A node clicked on the overview is selected: the main map flies to it, the overview stays.
   const oslo = await pointOf(page, '__meshmapOverview', OSLO)
