@@ -849,6 +849,88 @@ func TestTrendSummaries(t *testing.T) {
 	}
 }
 
+// D-236: the broker's swapped copy of an uplink on a channel named after
+// another region (the regions in the topic root and the channel name
+// swapped) never counts: it is told by its gateway's home, the regions under
+// whose root the gateway uplinks everything else, in the row's hour or the
+// 24 hours before it. Without a home that says so, both rows count.
+func TestTrendsLeaveOutSwappedCopies(t *testing.T) {
+	pool := freshDB(t)
+	f := newFixture(t, pool)
+	ctx := context.Background()
+	const tr, ve = "msh/EU_868/NO/Trøndelag", "msh/EU_868/NO/Vestlandet"
+	gw2 := uint32(0x0d00000d)
+	// One reception of a packet from `from`, as `gw` published it under root and channel.
+	put := func(at time.Time, from, gw uint32, root, channel string) {
+		t.Helper()
+		f.position(at, from, gw, 63.0)
+		if _, err := pool.Exec(ctx, `UPDATE packet_log SET mqtt_topic = $1, channel_name = $2 WHERE id = (SELECT max(id) FROM packet_log)`,
+			root+"/2/e/"+channel+"/"+protocol.NodeID(gw), channel); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// An uplink into #Vestlandet from Trøndelag and the broker's copy of it.
+	pair := func(at time.Time, gw uint32) {
+		put(at, nodeB, gw, tr, "Vestlandet")
+		put(at.Add(30*time.Millisecond), nodeB, gw, ve, "Trøndelag")
+	}
+	h0 := base.Add(10 * time.Hour)
+	put(h0, nodeA, gw1, tr, "LongFast") // gw1 is at home in Trøndelag
+	pair(h0.Add(time.Minute), gw1)
+	pair(h0.Add(2*time.Minute), gw2) // gw2 uplinks nothing else: no home
+	// Hours later, with nothing else from gw1 that hour: its home still holds.
+	h1 := h0.Add(5 * time.Hour)
+	pair(h1, gw1)
+	// Beyond the lookback it no longer does.
+	h2 := h0.Add(40 * time.Hour)
+	pair(h2, gw1)
+
+	var th storage.TrendHours
+	if err := th.Refresh(ctx, pool, h2.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	region := func(h time.Time, name string) storage.RegionHour {
+		t.Helper()
+		s, ok := th.Hour(h)
+		if !ok {
+			t.Fatalf("no summary for %v", h)
+		}
+		return s.Regions[name]
+	}
+	// Hour 0: A's packet, B's through gw1 once and B's through gw2 twice (original and copy).
+	if s, _ := th.Hour(h0); s.Packets != 4 || s.Receptions != 4 {
+		t.Fatalf("hour 0: %d packets, %d receptions, want 4 and 4", s.Packets, s.Receptions)
+	}
+	if r := region(h0, "Trøndelag"); r.Packets != 3 || !slices.Equal(r.Gateways, []int64{int64(gw1), int64(gw2)}) {
+		t.Fatalf("hour 0, Trøndelag: %+v", r)
+	}
+	if r := region(h0, "Vestlandet"); r.Packets != 1 || !slices.Equal(r.Gateways, []int64{int64(gw2)}) {
+		t.Fatalf("hour 0, Vestlandet: only gw2's row, which nothing tells apart: %+v", r)
+	}
+	if s, _ := th.Hour(h1); s.Packets != 1 || s.Receptions != 1 || len(s.NodePackets) != 1 || s.NodePackets[0] != 1 {
+		t.Fatalf("hour 1: the packet once: %+v", s)
+	}
+	if r := region(h1, "Vestlandet"); r.Packets != 0 || len(r.Gateways) != 0 || len(r.Nodes) != 0 {
+		t.Fatalf("hour 1, Vestlandet: %+v", r)
+	}
+	if s, _ := th.Hour(h2); s.Packets != 2 || region(h2, "Vestlandet").Packets != 1 {
+		t.Fatalf("hour 2: no home within the lookback, both count: %+v", s)
+	}
+	// Read again as a recent hour is, in a range that holds none of gw1's
+	// other uplinks, the hour sums to the same: its home is looked up
+	// before the range.
+	if _, err := pool.Exec(ctx, `DELETE FROM packet_log WHERE observed_at >= $1`, h2); err != nil {
+		t.Fatal(err)
+	}
+	put(h1.Add(10*time.Minute), nodeA, gw2, ve, "LongFast")
+	if err := th.Refresh(ctx, pool, h1.Add(30*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := th.Hour(h1); s.Packets != 2 || !slices.Equal(s.Regions["Vestlandet"].Gateways, []int64{int64(gw2)}) {
+		t.Fatalf("hour 1 read again: %+v", s)
+	}
+}
+
 // D-107: rows whose envelope was stripped at ingest (header-only, invalid,
 // opt-out NodeInfo) come through a re-decode unchanged: decoding a zeroed
 // payload again could only lose what was kept, or turn an invalid row,

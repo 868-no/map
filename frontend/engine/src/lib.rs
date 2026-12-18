@@ -20,6 +20,7 @@ pub mod reliability;
 pub mod roles;
 pub mod row;
 pub mod store;
+pub mod swapped;
 pub mod util;
 #[cfg(test)]
 mod view_types;
@@ -104,6 +105,9 @@ impl Key {
 struct Selected {
     key: Key,
     idx: Vec<u32>,
+    /// The window's rows that are the broker's swapped copies (D-236), as
+    /// indices into the store: in no view, whatever the filters.
+    swapped: util::FxSet<u32>,
     /// idx sorted by (logical packet key, index): each packet's copies a
     /// run, in row order.
     by_lp: OnceCell<Vec<u32>>,
@@ -194,10 +198,9 @@ impl Engine {
                 let b = &self.built.as_ref().unwrap().1;
                 // Its invalid rows too, which the filters always leave out (D-093).
                 let invalid = self.i.get("invalid");
-                let (a, z) = self.store.range(start, end);
                 let rows = self.rows();
                 let replies = b.replies.get_or_init(|| packets::ReplyIndex::new(&rows));
-                let own_invalid: Vec<&row::Row> = self.store.rows()[a..z].iter().filter(|r| Some(r.ty) == invalid && r.src == num).collect();
+                let own_invalid: Vec<&row::Row> = self.window(start, end).filter(|r| Some(r.ty) == invalid && r.src == num).collect();
                 Ok(json(&packets::packet_log(&rows, &own_invalid, num, &b.ctx, replies, &self.i)))
             }
             "route" => {
@@ -254,8 +257,7 @@ impl Engine {
                 let rows = self.rows();
                 // When each was heard, from every valid row: filters must not make a node quiet.
                 let invalid = self.i.get("invalid");
-                let (lo, hi) = self.store.range(start, end);
-                let live: Vec<&row::Row> = self.store.rows()[lo..hi].iter().filter(|r| Some(r.ty) != invalid).collect();
+                let live: Vec<&row::Row> = self.window(start, end).filter(|r| Some(r.ty) != invalid).collect();
                 Ok(json(&serde_json::json!({ "nodes": watch::watch(&ids, &rows, &live, b.snapshot.nodes.iter().chain(&b.beyond)) })))
             }
             "regions" => {
@@ -272,8 +274,7 @@ impl Engine {
                 let hours = (end - start) as f64 / 3_600_000.0;
                 // The window unfiltered: rows that failed verification, which the
                 // filters always leave out (D-108), and liveness (D-188).
-                let (lo, hi) = self.store.range(start, end);
-                let window: Vec<&row::Row> = self.store.rows()[lo..hi].iter().collect();
+                let window: Vec<&row::Row> = self.window(start, end).collect();
                 let rows = self.rows();
                 let presets = b.presets.get_or_init(|| channels::PresetIndex::new(&rows, &b.traceroute_contacts, &self.i));
                 let mut h = health::health(&rows, &window, &b.snapshot.nodes, &b.snapshot.edges, &b.readings, &b.copies, presets, &self.i, hours, &self.regions);
@@ -297,8 +298,13 @@ impl Engine {
             let f: Filters = serde_json::from_str(filters).map_err(err)?;
             let keep = filter_fn(&f, &self.i);
             let (a, b) = self.store.range(start, end);
-            let idx = (a..b).filter(|&k| keep(&self.store.rows()[k])).map(|k| k as u32).collect();
-            self.rows = Some(Selected { key: Key { start, end, filters: filters.to_string(), version }, idx, by_lp: OnceCell::new() });
+            let rows = self.store.rows();
+            // The broker's swapped copies, judged on the whole window: the
+            // filters must not hide the uplinks that say where a gateway is
+            // at home (D-236).
+            let swapped: util::FxSet<u32> = swapped::copies(&rows[a..b], &self.i).into_iter().map(|k| k + a as u32).collect();
+            let idx = (a..b).filter(|&k| keep(&rows[k]) && !swapped.contains(&(k as u32))).map(|k| k as u32).collect();
+            self.rows = Some(Selected { key: Key { start, end, filters: filters.to_string(), version }, idx, swapped, by_lp: OnceCell::new() });
         }
         Ok(())
     }
@@ -326,6 +332,15 @@ impl Engine {
         self.rows.as_ref().map_or(vec![], |s| s.idx.iter().map(|&k| &rows[k as usize]).collect())
     }
 
+    /// Every row of the window, whatever the filters (invalid rows too),
+    /// but for the broker's swapped copies (D-236). For the window of the
+    /// last Engine::filter, which found them.
+    fn window(&self, start: i64, end: i64) -> impl Iterator<Item = &row::Row> {
+        let (lo, hi) = self.store.range(start, end);
+        let swapped = self.rows.as_ref().map(|s| &s.swapped).filter(|s| !s.is_empty());
+        self.store.rows()[lo..hi].iter().enumerate().filter(move |&(k, _)| swapped.is_none_or(|s| !s.contains(&((lo + k) as u32)))).map(|(_, r)| r)
+    }
+
     /// The copies of logical packet `lp` among the rows selected by the last
     /// Engine::filter, in row order.
     fn copies_of(&self, lp: u64) -> Vec<&row::Row> {
@@ -350,8 +365,7 @@ impl Engine {
             // When each counts as offline, from every valid row of the window:
             // filters must not change a node's cadence (D-230).
             let invalid = self.i.get("invalid");
-            let (lo, hi) = self.store.range(start, end);
-            let window: Vec<&row::Row> = self.store.rows()[lo..hi].iter().filter(|r| Some(r.ty) != invalid).collect();
+            let window: Vec<&row::Row> = self.window(start, end).filter(|r| Some(r.ty) != invalid).collect();
             online::set_offline_after(b.snapshot.nodes.iter_mut().chain(b.beyond.iter_mut()), &window);
             self.built = Some((Key { start, end, filters: filters.to_string(), version }, b));
         }
@@ -489,6 +503,11 @@ impl Engine {
             .iter()
             .map(|r| {
                 if Some(r.ty) == invalid {
+                    return vec![];
+                }
+                // The broker's swapped copy of an uplink is no reception:
+                // its original has drawn the packet already (D-236).
+                if swapped::is_copy(r, self.store.rows(), &self.i) {
                     return vec![];
                 }
                 // A gateway that uplinks every copy (D-084) reports each

@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -73,6 +74,17 @@ type RegionHour struct {
 // landsdel::NAMES and the map's Regions layer).
 var Regions = []string{"Nord-Norge", "Trøndelag", "Vestlandet", "Østlandet", "Sørlandet"}
 
+// The region a topic names, and the region names as a list, in SQL.
+var (
+	regionOfTopicSQL = `substring(mqtt_topic from '/(` + strings.Join(Regions, "|") + `)(?:/|$)')`
+	regionNamesSQL   = `'` + strings.Join(Regions, `', '`) + `'`
+)
+
+// TrendHomeLookback is how far before a row's hour its gateway's other
+// uplinks say where the gateway is at home (D-236); the interval in
+// trendRangeSQL is the same.
+const TrendHomeLookback = 24 * time.Hour
+
 // TrendHours keeps per-hour summaries of the retained log in memory (D-112),
 // so long-term trends never scan the whole log after the first request:
 // no summary table is added (invariant 2), and a restart costs one
@@ -111,10 +123,24 @@ type TrendHours struct {
 // 1 + an index into $6, PresetNames); what nodes said about themselves (nf:
 // newest trusted NodeInfo, named map report, stated version and proven
 // preset) comes per hour only for the nodes that said anything (D-198).
+//
+// The broker's swapped copies never count (D-236). An uplink on a channel
+// named after another region is published again by the broker with the
+// region in the topic root and the one in the channel name swapped, to carry
+// the message there: the same reception under a root its gateway never used
+// and, the channel name being part of it, another logical packet key. Both
+// rows cross (a root naming one region, a channel named after another, creg),
+// so the copy is told by its gateway's home: the regions under whose root
+// the gateway uplinked anything that does not cross, in the row's hour or
+// the TrendHomeLookback before it (home, read from $7 on, and only when the
+// range holds a crossing at all). A crossing whose channel names a home and
+// whose root names none is the copy (swapped). An hour's summary so depends
+// on nothing after that hour, whatever range it is read in.
 var trendRangeSQL = `
-	WITH r AS (
+	WITH r_all AS (
 	  SELECT date_trunc('hour', observed_at) AS h, source_node_id AS s, gateway_node_id AS g, logical_packet_key AS l, decode_version AS dv,
-	    substring(mqtt_topic from '/(Nord-Norge|Trøndelag|Vestlandet|Østlandet|Sørlandet)(?:/|$)') AS reg,
+	    ` + regionOfTopicSQL + ` AS reg,
+	    CASE WHEN channel_name IN (` + regionNamesSQL + `) THEN channel_name END AS creg,
 	    CASE WHEN packet_type = 'other' AND decoded_metadata->'other'->>'port_name' = 'STORE_FORWARD_APP' THEN 'store_forward'
 	         WHEN packet_type = 'other' AND decoded_metadata->'other'->>'port_name' = 'NODE_STATUS_APP' THEN 'node_status'
 	         ELSE packet_type END AS ty,
@@ -122,6 +148,18 @@ var trendRangeSQL = `
 	    hop_start IS NOT NULL AS hs, lower(channel_name) AS ch,
 	    CASE WHEN packet_type IN ('nodeinfo', 'mapreport') THEN decoded_metadata END AS meta, observed_at AS at, id
 	  FROM packet_log WHERE ` + window.Predicate(1, 2) + ` AND packet_type <> 'invalid'),
+	crossing AS (SELECT DISTINCT g FROM r_all WHERE creg <> reg AND g IS NOT NULL),
+	home AS (
+	  SELECT DISTINCT gateway_node_id AS g, date_trunc('hour', observed_at) AS h, ` + regionOfTopicSQL + ` AS reg
+	  FROM packet_log WHERE ` + window.Predicate(7, 2) + ` AND packet_type <> 'invalid'
+	    AND EXISTS (SELECT 1 FROM crossing) AND gateway_node_id IN (SELECT g FROM crossing)
+	    AND ` + regionOfTopicSQL + ` IS NOT NULL
+	    AND (channel_name IS NULL OR channel_name NOT IN (` + regionNamesSQL + `) OR channel_name = ` + regionOfTopicSQL + `)),
+	swapped AS (
+	  SELECT x.id FROM r_all x WHERE x.creg <> x.reg AND x.g IS NOT NULL
+	    AND EXISTS (SELECT 1 FROM home WHERE home.g = x.g AND home.reg = x.creg AND home.h <= x.h AND home.h >= x.h - interval '24 hours')
+	    AND NOT EXISTS (SELECT 1 FROM home WHERE home.g = x.g AND home.reg = x.reg AND home.h <= x.h AND home.h >= x.h - interval '24 hours')),
+	r AS NOT MATERIALIZED (SELECT * FROM r_all WHERE id NOT IN (SELECT id FROM swapped)),
 	agg AS (SELECT h, array_agg(DISTINCT s ORDER BY s) AS nodes, array_remove(array_agg(DISTINCT g ORDER BY g), NULL) AS gws, count(DISTINCT l) AS p, count(*) AS rc, bool_or(dv < $3) AS stale FROM r GROUP BY h),
 	types AS (SELECT h, jsonb_object_agg(ty, c) AS j FROM (SELECT h, ty, count(DISTINCT l) AS c FROM r GROUP BY h, ty) x GROUP BY h),
 	regs AS (SELECT h, jsonb_object_agg(reg, jsonb_build_object('n', nodes, 'g', gws, 'p', p, 'r', rc)) AS j FROM (
@@ -292,7 +330,7 @@ func (t *TrendHours) readChunks(ctx context.Context, pool *pgxpool.Pool, lo, hi 
 }
 
 func (t *TrendHours) readRange(ctx context.Context, pool *pgxpool.Pool, lo, hi time.Time) error {
-	rows, err := pool.Query(ctx, trendRangeSQL, lo, hi, ingest.DecodeVersion, presetChannels, presetChannelPresets, PresetNames)
+	rows, err := pool.Query(ctx, trendRangeSQL, lo, hi, ingest.DecodeVersion, presetChannels, presetChannelPresets, PresetNames, lo.Add(-TrendHomeLookback))
 	if err != nil {
 		return err
 	}
