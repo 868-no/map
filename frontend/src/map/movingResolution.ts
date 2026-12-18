@@ -1,4 +1,4 @@
-// What the map gives up while it moves, to keep dragging smooth. It is drawn
+// What the map gives up while it moves, to keep dragging smooth (D-237). It is drawn
 // at half resolution, a quarter of the pixels: dragging is limited by how
 // many pixels the GPU fills each frame (a quarter-size window drags smoothly
 // on the same machine). MapView also leaves out the pings, node names and glyphs.

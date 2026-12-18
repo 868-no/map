@@ -1063,6 +1063,7 @@ UI chrome floats over the map, which runs edge to edge and never resizes (checke
 - **Icon by role (D-186):** every node is a 20 px disc with a glyph inside that says its role: ROUTER the broadcast mark (a dot between two arcs), ROUTER_LATE the same arcs around an hourglass (a router that waits), CLIENT_BASE a house, and every other role, or none, a handheld device with a screen.
   One size for all, no smaller than the old router marker (16 px; clients were 10 px): sizes by role could not be told apart at a glance, and a glyph needs about 20 px to read.
   The glyph geometry lives in `frontend/src/map/roleIcons.ts`, shared by the map's icon atlas and the legend.
+  Glyphs and badges are not drawn while the map moves, only the discs (§9, D-237).
   Replaces sizes by role (D-021).
 - **Colour by last heard:** the time between the node's last activity (or last mention, for referenced nodes) and the window's end, as a fraction of the window on a **logarithmic scale** with a 10-minute knee, so recent activity is spread out: in a 3-day window the stops fall near 0, 35 min, 3.3 h, 16 h and 72 h (D-087). **One ramp for both themes:** gold (226,152,0), orange (236,116,16), red (218,66,56), magenta (192,52,128), violet (130,68,190) at 0, ¼, ½, ¾ and 1.
   Lightness falls throughout, so it reads in order without colour vision; every stop has at least 3.2:1 contrast against the dark background and 2.1:1 against the light one.
@@ -1136,6 +1137,7 @@ A fan names at most 12 nodes (`FAN_MAX`; clusters join transitively, so one in a
 Hovering a clustered marker shows no tooltip; hovering a name shows its long name.
 Markers never move (D-035).
 Clustering runs only while names are shown (D-083).
+Names are not drawn while the map moves (§9, D-237).
 
 ### 7.7 Live pings
 
@@ -1176,6 +1178,7 @@ On a rolling window, each RF transmission attributable to a placed node is one e
   Rows still reach the worker, so views stay complete; only the animation skips them, and a sleeping tab never resumes with a burst (D-034, D-048, D-113).
 - **Own canvas:** pings live in a separate, non-interleaved deck.gl overlay covering the map, so animating them at 30 fps never redraws the basemap or mesh layers.
   The loop runs only while pings are alive; idle, it probes for a frame about once a second (D-083).
+  While the map moves the canvas is off the page and nothing is drawn in it (§9, D-237).
 - Pings follow the Traffic switch, apply the filters, and are off under `prefers-reduced-motion`.
 
 ### 7.8 Panels
@@ -1390,6 +1393,11 @@ Results are in [benchmarks.md](benchmarks.md).
   `<link rel="preload" as="fetch">` for the engine works the same but draws Chrome's "preloaded but not used" warning (the document never uses it); `as="worker"` is not supported (D-171).
 - **Client:** no raw history in the JavaScript heap (< 250 MiB target; rows live in WebAssembly memory), no React re-render per packet, batched GPU layers with memoised data that only recolour on selection, search or theme changes, a cursor readout that bypasses React state (D-058), level of detail for links (§7.4), and marker clusters below zoom 10, recomputed only when the zoom settles (§7.3, D-204).
   Pan and zoom target at least 30 fps on a desktop GPU (lowered from 60, D-208); pings are bounded (80, one per transmission) and run in their own canvas (D-083).
+  **A moving map draws less (D-237):** from the start of any movement (a drag, a wheel zoom, a flight) until 200 ms after it ends, each map is drawn at half its pixel ratio, a quarter of the pixels, and without node names (and their leader lines), the glyphs on the markers, and pings.
+  Dragging was bounded by the pixels the GPU fills each frame, not by JavaScript: on a desktop GPU a large window dragged sluggishly and a quarter-size one smoothly, while the main thread sat about 90 % idle through a drag ([benchmarks.md](benchmarks.md)).
+  The basemap, marker and cluster discs, cluster counts, links and routes stay; the 200 ms keep a wheel zoom's bursts from switching back and forth, as each change of resolution reallocates the canvas.
+  Names and glyphs are left out by a deck.gl layer filter read at each draw, so no layer is rebuilt and React renders nothing; the ping canvas is taken off the page, and pings keep their timelines, playing on from where they are once the map rests.
+  The resolution changes through MapLibre's internal resize (`_overridePixelRatio`, `_resizeInternal`): the public `setPixelRatio` resizes through `resize()`, which stops the gesture under way and fires move events of its own. deck.gl, drawing into the map's buffer, learns that buffer's size only when the canvas changes size on the page, so it is told (`setDrawingBufferSize` on its canvas context); otherwise every marker is drawn out of place. Both are internals of exactly pinned versions: check them when either library is upgraded.
   Vendor code (MapLibre, deck.gl, React) is split into chunks that stay cached across app deploys (D-039).
 - **Engine:** a 72 h reference snapshot builds in ~0.2 s off the main thread; shared passes (traceroute hop samples, packet copies, position groups, radio groups, routing replies) run once per rebuild (D-060, D-083).
   One pass sorts out the rows of the packet types that single-type passes need (NodeInfo, map reports, positions, telemetry, NeighborInfo, traceroutes); what a view asks of an interned string (signature rank, decoded crypto, a channel name's preset) is worked out once when it is interned; per-packet work reuses scratch lists instead of allocating maps.

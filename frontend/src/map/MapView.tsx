@@ -270,7 +270,7 @@ export default memo(function MapView({ caps, snapshot, onPositions, overview = f
         const pingEl = map.getContainer().querySelector('.maplibregl-ctrl-top-left')?.lastElementChild
         if (pingEl) map.getContainer().insertBefore(pingEl, map.getContainer().querySelector('.maplibregl-control-container'))
         pingOverlayRef.current = pingOverlay
-        // While the map moves: half the resolution (the mesh layers draw
+        // While the map moves (D-237): half the resolution (the mesh layers draw
         // into the map's canvas, and the ping canvas follows it), no
         // node names or glyphs, and no pings: their canvas is taken off the
         // page, and they play on from where they are once the map rests.
