@@ -25,6 +25,7 @@ import { PALETTES, type MapPalette } from './palette'
 import { useRegions } from './regions'
 import { create } from 'zustand'
 import { mainViewOutline, useMainView, type Outline } from './mainView'
+import { PAUSED_LAYERS, setMovingResolution, syncDrawingBuffer, whileMoving } from './movingResolution'
 
 /**
  * The hover tooltip has its own tiny store: it changes at pointer rate, and
@@ -167,6 +168,7 @@ export default memo(function MapView({ caps, snapshot, onPositions, overview = f
   const startView = useRef<{ center: maplibregl.LngLat; zoom: number } | null>(null) // the view the map opened on
   const overlayRef = useRef<MapLibreOverlay | null>(null)
   const pingOverlayRef = useRef<MapLibreOverlay | null>(null)
+  const moving = useRef(false) // read each frame: pings, node names and glyphs are left out while the map moves
   const meshLayers = useRef<Layer[] | null>(null) // read by the e2e hook
   const [ready, setReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -189,6 +191,7 @@ export default memo(function MapView({ caps, snapshot, onPositions, overview = f
   useEffect(() => {
     if (!container.current) return
     let cancelled = false
+    let stopMoving: (() => void) | undefined
     registerPMTiles()
     loadStyle(styleFor(themeRef.current), caps.map.tile_source)
       .then((style) => {
@@ -251,7 +254,11 @@ export default memo(function MapView({ caps, snapshot, onPositions, overview = f
         map.on('rotate', turnNeedle)
         map.on('load', turnNeedle) // a rebuilt map starts north up: so does the needle
         map.on('error', (e: maplibregl.ErrorEvent) => console.warn('map error', e.error?.message))
-        const overlay = new MapLibreOverlay({ interleaved: true, pickingRadius: PICK_RADIUS, layers: [] })
+        const overlay = new MapLibreOverlay({
+          interleaved: true, pickingRadius: PICK_RADIUS, layers: [],
+          // Node names and glyphs are not drawn while the map moves (a name's characters are sublayers: asked by their root).
+          layerFilter: ({ layer }) => !(moving.current && PAUSED_LAYERS.has(layer.root.id)),
+        })
         map.addControl(overlay as unknown as maplibregl.IControl)
         // Pings animate in a canvas of their own above the map: redrawing it
         // at 30 fps leaves the basemap and the mesh layers alone (D-083).
@@ -263,6 +270,18 @@ export default memo(function MapView({ caps, snapshot, onPositions, overview = f
         const pingEl = map.getContainer().querySelector('.maplibregl-ctrl-top-left')?.lastElementChild
         if (pingEl) map.getContainer().insertBefore(pingEl, map.getContainer().querySelector('.maplibregl-control-container'))
         pingOverlayRef.current = pingOverlay
+        // While the map moves: half the resolution (the mesh layers draw
+        // into the map's canvas, and the ping canvas follows it), no
+        // node names or glyphs, and no pings: their canvas is taken off the
+        // page, and they play on from where they are once the map rests.
+        stopMoving = whileMoving(map, (now) => {
+          moving.current = now
+          const ratio = setMovingResolution(map, now)
+          syncDrawingBuffer(overlay, map)
+          pingOverlay.setProps({ useDevicePixels: ratio ?? true, ...(now ? { layers: [] } : {}) })
+          if (pingEl instanceof HTMLElement) pingEl.style.display = now ? 'none' : ''
+          map.triggerRepaint()
+        })
         map.on('load', () => setReady(true))
         mapRef.current = map
         overlayRef.current = overlay
@@ -276,6 +295,8 @@ export default memo(function MapView({ caps, snapshot, onPositions, overview = f
       .catch((e: Error) => setError(e.message))
     return () => {
       cancelled = true
+      stopMoving?.() // its timer must not reach a removed map
+      moving.current = false
       mapRef.current?.remove()
       mapRef.current = null
       overlayRef.current = null
@@ -516,7 +537,7 @@ export default memo(function MapView({ caps, snapshot, onPositions, overview = f
         return
       }
       raf = requestAnimationFrame(frame)
-      if (document.hidden || now - last < 33) return
+      if (document.hidden || moving.current || now - last < 33) return // no pings while the map moves
       last = now
       overlay.setProps({ layers: buildPingLayers(now, mapRef.current?.getZoom() ?? 8, palette) })
     }
