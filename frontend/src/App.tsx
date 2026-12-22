@@ -35,7 +35,7 @@ export default function App() {
   const filters = useStore((s) => s.filters)
   const selection = useStore((s) => s.selection)
   const region = useStore((s) => s.region)
-  const { online, servedOffline, canInstall, install } = usePwa()
+  const { online, servedOffline, canInstall, install, updateReady, update } = usePwa()
   const [notice, setNotice] = useState<string | null>(null)
   const [mapError, setMapError] = useState<string | null>(null) // why there is no map
   // Beta mode (D-215): the Konami code turns early features on or off.
@@ -203,6 +203,7 @@ export default function App() {
               {online ? 'Offline: the server is not answering; showing' : 'Offline: showing'} the data last received{snap.data ? ` (up to ${new Date(snap.data.meta.data_until).toLocaleString()})` : ''}. Live updates resume when {online ? 'it answers again' : 'the connection returns'}.
             </div>
           )}
+          {updateReady && <button type="button" className="banner" onClick={update}>A new version of the map is ready. Click to reload.</button>}
           {mapError && <div className="banner error">Map unavailable: {mapError}.{mapError.startsWith('map style') ? ' Is the basemap built (scripts/basemap_import.sh)?' : ''}</div>}
           {snap.error && <div className="banner error">{String((snap.error as Error).message)}</div>}
           {!snap.data && snap.isLoading && <div className="banner">Loading window…</div>}

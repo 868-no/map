@@ -1323,9 +1323,13 @@ Overlay colours come from a palette per theme (`map/palette.ts`); the age ramp, 
 
 ### 7.13 Offline, caching and installation
 
-- **HTTP caching (Caddy):** content-hashed `/assets/*` one year, immutable; fonts 30 days, immutable; icons 7 days; the map styles 5 minutes with 1-day stale-while-revalidate; the page, `sw.js` and the manifest `no-cache`, so a deploy is picked up on the next load.
+- **HTTP caching (Caddy):** content-hashed `/assets/*` one year, immutable; fonts 30 days, immutable; icons 7 days; the map styles 5 minutes with 1-day stale-while-revalidate; the page, `sw.js` and the manifest `no-cache`, so a deploy is seen at the next load (under the service worker: offered as an update, D-239).
   Tiles: 1 day with 7-day stale-while-revalidate and ETag, in the browser's HTTP cache only (D-030).
 - **Service worker** (`frontend/sw/sw.js`, hand-written, versioned by content hash per build): registered 4 s after the page's `load` event, at the next idle moment (at most 5 s later), so its install never competes with the first visit's data and tiles (D-169); precaches the build and the styles; the app always starts from the worker's own precached build (the pages and their scripts, `theme-boot.js`, the manifest, icons and `/assets/`), never waiting for the network: one build whatever the connection does, where network-first left an installed app opened on a phone with dead connections showing an empty page for as long as the wait lasted (D-239).
+  A newer build installs beside the running one and waits: taking over at once would delete the files open pages run.
+  The page then shows a notice, "A new version of the map is ready. Click to reload."; clicking it has the new worker take over, and every open page reloads into it.
+  Unanswered, the new build takes over the next time the app is started with no page of the old one left.
+  The browser looks for a new worker at each start; an app left open asks again when it comes back into view, at most once an hour.
   An install whose precached page names files of another build (a server mid-way through a deploy answered) fails and is tried again.
   The map styles are stale-while-revalidate; glyph ranges are cached as used; API GETs are network-first (8 s timeout), keeping successful responses within 30 MB (10 MB per entry, least recent evicted) and serving them offline, or when the proxy answers 502, 503 or 504 (the backend down or restarting; not the backend's own problem+json errors, D-156), marked `x-meshmap-offline`.
   Tiles, the live stream, health, metrics and observations (pages and whole days, which the HTTP cache keeps as immutable, D-158) are network-only: no tile is ever stored by the worker.

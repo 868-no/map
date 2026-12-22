@@ -1,7 +1,9 @@
 // Service worker: the app shell and last-known data. Built by the
 // meshmap-sw Vite plugin, which fills in VERSION and PRECACHE.
 // The app always starts from this worker's own precached build, never waiting
-// for the network (D-239).
+// for the network; a newer build installs beside it and waits until the page
+// asks for it (the viewer's "Reload" on the update notice, src/pwa.ts), or
+// until the app is next started with no page of the old build left (D-239).
 // Map tiles are never stored here (they stay in the browser's HTTP cache),
 // and the live event stream always goes to the network.
 
@@ -22,9 +24,15 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(SHELL)
-      .then((c) => c.addAll(PRECACHE).then(() => ownPage(c)))
-      .then(() => self.skipWaiting()),
+      .then((c) => c.addAll(PRECACHE).then(() => ownPage(c))),
   )
+})
+
+// No skipWaiting on install: taking over would delete the build the open
+// pages run from under them. The page asks, then reloads when this worker
+// has taken over.
+self.addEventListener('message', (event) => {
+  if (event.data === 'activate') self.skipWaiting()
 })
 
 // The precached page is the one every start gets, with the precached files:
