@@ -1058,6 +1058,9 @@ UI chrome floats over the map, which runs edge to edge and never resizes (checke
   Choices and the theme are a per-viewer convenience in `localStorage` (`meshmap:toggles:v6`, bumped whenever defaults change; wrapped in try/catch, defaults apply without storage).
   The style is patched with the saved visibility before the map is created, so hidden layers never flash (D-022).
 
+**Drawing without waiting, and after a lost context (D-238).** The mesh is drawn as soon as the map's style is in place, not when MapLibre reports the map loaded: that waits for every basemap tile in view, so on a slow or stalling connection (a phone's) the mesh stayed undrawn although its data had arrived, and for good when a tile request never answered. deck.gl's overlay places its layers in the style only once the tiles are in as well, drawing them after the basemap (whose depth buffer cuts through the markers) until then; the map hands it the layers as soon as the style can take them, also after MapLibre has built the style again (a restart of its workers).
+A browser may take a page's WebGL context away (Android does it to background tabs and apps, and whenever its GPU process restarts) and does not always give it back; MapLibre draws the basemap again in a restored context, but deck.gl's layers stay gone. A map whose canvas (or its ping canvas) loses its context is therefore removed and built anew, with new canvases, at the view the lost one showed, once the page is in view again. More than three losses within a minute end with "Map unavailable" and its reason instead of another map.
+
 ### 7.3 Node markers
 
 - **Icon by role (D-186):** every node is a 20 px disc with a glyph inside that says its role: ROUTER the broadcast mark (a dot between two arcs), ROUTER_LATE the same arcs around an hourglass (a router that waits), CLIENT_BASE a house, and every other role, or none, a handheld device with a screen.

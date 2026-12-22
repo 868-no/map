@@ -123,6 +123,27 @@ interface Props {
   overview?: boolean
 }
 
+/** WebGL contexts a map may lose within a minute and still be rebuilt. */
+const MAX_LOSSES = 3
+
+/**
+ * Hands the mesh layers to deck.gl. Its overlay places them in the style
+ * (beneath the labels) only when map.isStyleLoaded(), which also waits for
+ * every basemap tile in view; until then it draws them after the basemap,
+ * whose depth buffer then cuts water and other fills through the markers.
+ * Adding a layer needs only the style itself loaded, so that is what the
+ * overlay is told while it takes the layers.
+ */
+function setMeshLayers(map: maplibregl.Map, overlay: MapLibreOverlay, layers: Layer[]) {
+  const isStyleLoaded = map.isStyleLoaded
+  map.isStyleLoaded = () => !!map.style?._loaded
+  try {
+    overlay.setProps({ layers })
+  } finally {
+    map.isStyleLoaded = isStyleLoaded
+  }
+}
+
 // Links are drawn thin (client links thinnest), so hover and click are given a
 // few pixels of slop around every pickable: the clickable band is far wider
 // than the line. A direct hit on a node still wins, as the centre pixel is
@@ -172,6 +193,10 @@ export default memo(function MapView({ caps, snapshot, onPositions, overview = f
   const meshLayers = useRef<Layer[] | null>(null) // read by the e2e hook
   const [ready, setReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Counts the maps built after one lost its WebGL context: a new number builds the next.
+  const [build, setBuild] = useState(0)
+  const losses = useRef<number[]>([]) // when contexts were lost lately
+  const resume = useRef<Parameters<maplibregl.Map['jumpTo']>[0] | null>(null) // the view a rebuilt map takes up again
   const coords = useRef<HTMLDivElement>(null) // written directly: a re-render per mousemove is too costly
   const [zoom, setZoom] = useState(caps.map.zoom)
   // Mouse drag never rotates; a two-finger twist or Shift+arrow keys do unless north is kept up (D-200).
@@ -193,7 +218,40 @@ export default memo(function MapView({ caps, snapshot, onPositions, overview = f
     let cancelled = false
     let stopMoving: (() => void) | undefined
     registerPMTiles()
-    loadStyle(styleFor(themeRef.current), caps.map.tile_source)
+    // A browser takes the WebGL context from a page it has put away (Android
+    // does it to background tabs and apps, and whenever its GPU process
+    // restarts). MapLibre can draw the basemap again in a restored context,
+    // but deck.gl's layers cannot follow it there, and a context is not always
+    // given back. So a map that lost its context is removed and built anew,
+    // with a canvas (and context) of its own, where the lost one was looking,
+    // once the page is in view again: a context made in the background is
+    // soon lost too. A browser that keeps losing them gets the error instead
+    // of one map after another.
+    // The loss is heard at the container, on its way down to either canvas
+    // (the map's, or the pings' own): before MapLibre's handler drops the style.
+    const el = container.current
+    const lost = () => {
+      const map = mapRef.current
+      if (cancelled || !map) return
+      cancelled = true // once per map: its canvases usually lose their contexts together
+      resume.current = { center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing() }
+      const now = Date.now()
+      losses.current = [...losses.current.filter((t) => now - t < 60_000), now]
+      setBuild((n) => n + 1)
+    }
+    el.addEventListener('webglcontextlost', lost, true)
+    if (losses.current.length > MAX_LOSSES) {
+      setError('the browser keeps losing its graphics (WebGL) context; reload the page to try again')
+      return () => el.removeEventListener('webglcontextlost', lost, true)
+    }
+    let onVisible: (() => void) | undefined
+    const visible = new Promise<void>((resolve) => {
+      if (build === 0 || !document.hidden) return resolve()
+      onVisible = () => void (document.hidden || resolve())
+      document.addEventListener('visibilitychange', onVisible)
+    })
+    visible
+      .then(() => loadStyle(styleFor(themeRef.current), caps.map.tile_source))
       .then((style) => {
         if (cancelled || !container.current) return
         // Start with the viewer's layer choices so hidden layers never flash.
@@ -213,6 +271,7 @@ export default memo(function MapView({ caps, snapshot, onPositions, overview = f
           maxPitch: 0,
           dragRotate: false,
         })
+        setError(null) // a rebuilt map may follow one that could not be made
         lockNorth(map, overview || useStore.getState().toggles.northUp)
         // The box's centre lies over Sweden (Finnmark reaches 31°E): keep its
         // zoom, but move the view west towards the country's mass as far as
@@ -220,9 +279,12 @@ export default memo(function MapView({ caps, snapshot, onPositions, overview = f
         if (!overview) map.jumpTo({ center: [startLon(map.getContainer().clientWidth, map.getZoom()), map.getCenter().lat] })
         // The view this browser last left the map at, if any, wins (D-111):
         // then there is no fit to the data on load.
+        // A map rebuilt after losing its context carries on where that one was.
         const saved = savedView(viewKey)
-        if (saved) map.jumpTo(saved)
+        if (resume.current) map.jumpTo(resume.current)
+        else if (saved) map.jumpTo(saved)
         else startView.current = { center: map.getCenter(), zoom: map.getZoom() }
+        resume.current = null
         map.on('moveend', () => saveView(map, viewKey))
         if (!overview) {
           map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left')
@@ -230,7 +292,7 @@ export default memo(function MapView({ caps, snapshot, onPositions, overview = f
           // What the main map shows, for the overview's outline (D-235).
           const outline = () => useMainView.setState({ outline: mainViewOutline(map) })
           map.on('move', outline)
-          map.on('load', outline)
+          outline()
         }
         map.on('mousemove', (e: maplibregl.MapMouseEvent) => {
           const el = coords.current
@@ -247,12 +309,12 @@ export default memo(function MapView({ caps, snapshot, onPositions, overview = f
           setBounds([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()])
         }
         map.on('moveend', view)
-        map.on('load', view)
+        view()
         const turnNeedle = () => {
           if (needle.current) needle.current.style.transform = `rotate(${-map.getBearing()}deg)`
         }
         map.on('rotate', turnNeedle)
-        map.on('load', turnNeedle) // a rebuilt map starts north up: so does the needle
+        turnNeedle() // a rebuilt map may start turned another way than the last
         map.on('error', (e: maplibregl.ErrorEvent) => console.warn('map error', e.error?.message))
         const overlay = new MapLibreOverlay({
           interleaved: true, pickingRadius: PICK_RADIUS, layers: [],
@@ -282,7 +344,16 @@ export default memo(function MapView({ caps, snapshot, onPositions, overview = f
           if (pingEl instanceof HTMLElement) pingEl.style.display = now ? 'none' : ''
           map.triggerRepaint()
         })
-        map.on('load', () => setReady(true))
+        // Ready once the style is in place, not at MapLibre's 'load': that
+        // waits for every basemap tile in view, and on a slow or stalling
+        // connection the mesh would stay undrawn all that time (for good, when
+        // a tile request never answers) although its data is here.
+        map.once('style.load', () => void (cancelled || setReady(true)))
+        // A style MapLibre built again (after restarting its workers) has
+        // lost deck.gl's layers: back in as soon as it can take them.
+        map.on('styledata', () => {
+          if (!cancelled && meshLayers.current) setMeshLayers(map, overlay, meshLayers.current)
+        })
         mapRef.current = map
         overlayRef.current = overlay
         installTestHook(overview ? '__meshmapOverview' : '__meshmap', map, () => meshLayers.current, (x, y) => {
@@ -297,10 +368,13 @@ export default memo(function MapView({ caps, snapshot, onPositions, overview = f
       cancelled = true
       stopMoving?.() // its timer must not reach a removed map
       moving.current = false
+      if (onVisible) document.removeEventListener('visibilitychange', onVisible)
+      el.removeEventListener('webglcontextlost', lost, true)
       mapRef.current?.remove()
       mapRef.current = null
       overlayRef.current = null
       pingOverlayRef.current = null
+      meshLayers.current = null // the removed map's: the next gets its own
       if (!overview) useMainView.setState({ outline: null })
       // Not ready until the new map loads: the layer and click effects then
       // run again for it, instead of staying bound to the removed one.
@@ -309,7 +383,7 @@ export default memo(function MapView({ caps, snapshot, onPositions, overview = f
     }
   // The map is rebuilt only when its style or tiles change, not when an equal
   // capabilities object arrives again (a refetch after a reconnect).
-  }, [caps.map.style_url, caps.map.style_url_light, caps.map.tile_source]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [caps.map.style_url, caps.map.style_url_light, caps.map.tile_source, build]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Theme changes repaint the basemap in place (same layers, other colours).
   useEffect(() => {
@@ -486,7 +560,8 @@ export default memo(function MapView({ caps, snapshot, onPositions, overview = f
   const layerToggles = useMemo(() => ({ uncertainty, trails, labels }), [uncertainty, trails, labels])
   const baseLayers = useMemo(
     () => buildMeshLayers({ placed: markers.shown, markerClusters: markers.clusters, links: shownLinks, selection, search: dimBy, toggles: layerToggles, zoom, clusters, exploded, route, routeGhosts, palette, regions, reach }),
-    [buildMeshLayers, markers, shownLinks, selection, dimBy, layerToggles, zoom, clusters, exploded, route, routeGhosts, palette, regions, reach],
+    // build: a rebuilt map's deck.gl gets layers of its own, not the removed one's.
+    [buildMeshLayers, markers, shownLinks, selection, dimBy, layerToggles, zoom, clusters, exploded, route, routeGhosts, palette, regions, reach, build], // eslint-disable-line react-hooks/exhaustive-deps
   )
 
   // The overview outlines the main map's view, unless Settings switched that off (D-235).
@@ -501,7 +576,7 @@ export default memo(function MapView({ caps, snapshot, onPositions, overview = f
       const { probe, place } = useStore.getState()
       const outline = outlined ? useMainView.getState().outline : null
       const layers = [...baseLayers, ...(outline ? [mainViewLayer(outline, palette)] : []), ...(place && place.ring !== false ? [placeLayer(place, palette)] : []), ...(probe ? [probeLayer(probe, palette)] : [])]
-      overlay.setProps({ layers })
+      if (mapRef.current) setMeshLayers(mapRef.current, overlay, layers)
       meshLayers.current = layers // the e2e hook sees the probe too
     }
     show()
@@ -672,7 +747,7 @@ function MapChrome({ error, fit, canFit, northUp, resetNorth, needle, coords, ka
 }) {
   return (
     <>
-      {error && <div className="banner error">Map unavailable: {error}. Is the basemap built (scripts/basemap_import.sh)?</div>}
+      {error && <div className="banner error">Map unavailable: {error}.{error.startsWith('map style') ? ' Is the basemap built (scripts/basemap_import.sh)?' : ''}</div>}
       <div className="fit-ctrl maplibregl-ctrl maplibregl-ctrl-group">
         <button type="button" onClick={() => fit()} disabled={!canFit} aria-label="Fit to data" title="Fit map to nodes with positions">
           <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
