@@ -1,5 +1,7 @@
-// Service worker: offline app shell and last-known data. Built by the
+// Service worker: the app shell and last-known data. Built by the
 // meshmap-sw Vite plugin, which fills in VERSION and PRECACHE.
+// The app always starts from this worker's own precached build, never waiting
+// for the network (D-239).
 // Map tiles are never stored here (they stay in the browser's HTTP cache),
 // and the live event stream always goes to the network.
 
@@ -14,19 +16,25 @@ const DATA_BUDGET_BYTES = 30 * 1024 * 1024
 const DATA_MAX_ENTRY_BYTES = 10 * 1024 * 1024
 const DATA_INDEX = '/__meshmap-data-index__'
 const API_TIMEOUT_MS = 8000
-// A page or entry file still unanswered after this is served from the cache,
-// when it is there: a stalled connection must not hold up the app's start.
-const SHELL_TIMEOUT_MS = 5000
 const KEEP = [SHELL, FONTS, DATA]
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(SHELL)
-      .then((c) => c.addAll(PRECACHE))
+      .then((c) => c.addAll(PRECACHE).then(() => ownPage(c)))
       .then(() => self.skipWaiting()),
   )
 })
+
+// The precached page is the one every start gets, with the precached files:
+// it must be this build's. Another build's (a server mid-way
+// through a deploy answered) fails the install, which the browser tries again.
+async function ownPage(cache) {
+  const html = await (await cache.match('/index.html')).text()
+  const other = (html.match(/\/assets\/[^"'\s>]+/g) || []).find((u) => !PRECACHE.includes(u))
+  if (other) throw new Error(`index.html is another build's: ${other} is not in this one`)
+}
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
@@ -49,21 +57,13 @@ self.addEventListener('fetch', (event) => {
   // in IndexedDB, so offline copies of pages would only duplicate it). Whole
   // days (/observations/day/…, D-158) are immutable: the browser's HTTP cache
   // keeps and revalidates them, so a copy here would be a second one.
-  if (p.startsWith('/tiles/') || p === '/api/v1/stream' || p === '/api/v1/observations' || p.startsWith('/api/v1/observations/') || p.startsWith('/health/') || p === '/metrics') return
+  // Also the worker's own script and the deployed commit, which are no part of a build.
+  if (p === '/sw.js' || p === '/version.txt' || p.startsWith('/tiles/') || p === '/api/v1/stream' || p === '/api/v1/observations' || p.startsWith('/api/v1/observations/') || p.startsWith('/health/') || p === '/metrics') return
 
   // Before navigations: an API URL opened in a tab (or the API docs) is an
   // API response, never a stand-in for the app shell.
   if (p.startsWith('/api/')) {
     event.respondWith(apiNetworkFirst(req))
-    return
-  }
-  if (req.mode === 'navigate') {
-    // Pages of their own (the privacy policy, the API docs) are cached under their own
-    // path; every other navigation is the app, whose offline copy is /index.html.
-    // Only a page is kept as the shell: a navigation to any other file (JSON,
-    // an image) answered 200 must not become what an offline start shows.
-    const key = p !== '/' && PRECACHE.includes(p) ? p : '/index.html'
-    event.respondWith(networkFirst(req, SHELL, key, (res) => res.ok && (res.headers.get('content-type') || '').includes('text/html')))
     return
   }
   if (p.startsWith('/fonts/')) {
@@ -74,17 +74,26 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(staleWhileRevalidate(req, SHELL))
     return
   }
-  // Built files are named by their content: a cached copy is never stale.
-  if (p.startsWith('/assets/')) {
-    event.respondWith(cacheFirst(req, SHELL))
+  // This build's own files (the pages and their scripts, theme-boot.js, the
+  // manifest, icons, everything under /assets/; not the map styles above, which
+  // the server may change between builds): from the precache, so every
+  // start runs one build whatever the network does. Every navigation that is
+  // not to one of those files is the app.
+  const own = PRECACHE.includes(p) ? p : req.mode === 'navigate' ? '/index.html' : null
+  if (own) {
+    event.respondWith(precached(req, own))
     return
   }
-  // The rest (theme-boot.js, the pages' scripts, the manifest, icons) keep
-  // their names across deploys and are served no-cache: the first load after a
-  // deploy, still under the old worker, must get the new ones, not the old
-  // build's from its cache.
-  event.respondWith(networkFirst(req, SHELL, req, (res) => cacheable(req, res)))
+  // Files of another build under /assets/ (a page that outlived its worker's
+  // cache) are named by their content: a cached copy is never stale. Anything
+  // else is the network's.
+  if (p.startsWith('/assets/')) event.respondWith(cacheFirst(req, SHELL))
 })
+
+// From this worker's precache; the network only if the browser dropped the copy.
+async function precached(req, key) {
+  return (await (await caches.open(SHELL)).match(key)) || fetch(req)
+}
 
 async function cacheFirst(req, name) {
   const hit = await caches.match(req)
@@ -112,31 +121,6 @@ async function staleWhileRevalidate(req, name) {
     })
     .catch(() => hit)
   return hit || fresh
-}
-
-// The network's answer, kept in `name` under `key` when `keep(res)`; the cached
-// copy when the network fails, or has not answered within SHELL_TIMEOUT_MS
-// (a late answer still refreshes the cache for next time).
-async function networkFirst(req, name, key, keep) {
-  const fresh = fetch(req).then((res) => {
-    if (keep(res)) {
-      const copy = res.clone()
-      caches.open(name).then((c) => c.put(key, copy)).catch(() => {})
-    }
-    return res
-  })
-  fresh.catch(() => {}) // a failure after the cached copy was served is no error
-  let timer
-  const slow = new Promise((resolve) => { timer = setTimeout(resolve, SHELL_TIMEOUT_MS) })
-    .then(() => caches.match(key))
-    .then((hit) => hit || fresh) // nothing cached: keep waiting for the network
-  try {
-    return await Promise.race([fresh, slow])
-  } catch {
-    return (await caches.match(key)) || Response.error()
-  } finally {
-    clearTimeout(timer)
-  }
 }
 
 // A proxy's answer while the backend is down or restarting: no answer from it.
