@@ -114,6 +114,8 @@ interface Props {
   snapshot: SnapshotView | undefined
   /** Where the markers are drawn, for the pings: the main map's only. */
   onPositions?: (pos: Map<string, [number, number]>) => void
+  /** Why there is no map (or null once there is one), for the app's banners: the main map's only. */
+  onError?: (error: string | null) => void
   /**
    * The overview (D-235): a second, smaller map of the same data, layers,
    * filters and selection at a zoom of its own. It moves only when the viewer
@@ -180,7 +182,7 @@ function mainViewLayer(outline: Outline, palette: MapPalette) {
  * Memoised: its props change with the snapshot, while the app around it
  * re-renders on every fetch state of each live rebuild.
  */
-export default memo(function MapView({ caps, snapshot, onPositions, overview = false }: Props) {
+export default memo(function MapView({ caps, snapshot, onPositions, onError, overview = false }: Props) {
   const useHover = overview ? overviewHover : mainHover
   const setHover = useCallback((hover: Hover) => useHover.setState({ hover }), [useHover])
   const viewKey = overview ? OVERVIEW_VIEW_KEY : VIEW_KEY
@@ -192,7 +194,7 @@ export default memo(function MapView({ caps, snapshot, onPositions, overview = f
   const moving = useRef(false) // read each frame: pings, node names and glyphs are left out while the map moves
   const meshLayers = useRef<Layer[] | null>(null) // read by the e2e hook
   const [ready, setReady] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const setError = useCallback((error: string | null) => onError?.(error), [onError])
   // Counts the maps built after one lost its WebGL context: a new number builds the next.
   const [build, setBuild] = useState(0)
   const losses = useRef<number[]>([]) // when contexts were lost lately
@@ -734,20 +736,19 @@ export default memo(function MapView({ caps, snapshot, onPositions, overview = f
   return (
     <div className="map-wrap">
       <div ref={container} className="map" role="region" aria-label={overview ? 'Overview map' : 'Mesh map'} />
-      {!overview && <MapChrome error={error} fit={fit} canFit={pos.size > 0} northUp={toggles.northUp} resetNorth={() => mapRef.current?.resetNorth({ duration: 400 })} needle={needle} coords={coords} kartverket={regionsOn} />}
+      {!overview && <MapChrome fit={fit} canFit={pos.size > 0} northUp={toggles.northUp} resetNorth={() => mapRef.current?.resetNorth({ duration: 400 })} needle={needle} coords={coords} kartverket={regionsOn} />}
       <MapTooltip useHover={useHover} />
     </div>
   )
 })
 
 /** What only the main map carries: its buttons, the pointer's coordinates and the credits. */
-function MapChrome({ error, fit, canFit, northUp, resetNorth, needle, coords, kartverket }: {
-  error: string | null; fit: () => void; canFit: boolean; northUp: boolean; resetNorth: () => void
+function MapChrome({ fit, canFit, northUp, resetNorth, needle, coords, kartverket }: {
+  fit: () => void; canFit: boolean; northUp: boolean; resetNorth: () => void
   needle: RefObject<SVGSVGElement | null>; coords: RefObject<HTMLDivElement | null>; kartverket: boolean
 }) {
   return (
     <>
-      {error && <div className="banner error">Map unavailable: {error}.{error.startsWith('map style') ? ' Is the basemap built (scripts/basemap_import.sh)?' : ''}</div>}
       <div className="fit-ctrl maplibregl-ctrl maplibregl-ctrl-group">
         <button type="button" onClick={() => fit()} disabled={!canFit} aria-label="Fit to data" title="Fit map to nodes with positions">
           <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">

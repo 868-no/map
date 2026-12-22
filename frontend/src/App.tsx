@@ -37,6 +37,7 @@ export default function App() {
   const region = useStore((s) => s.region)
   const { online, servedOffline, canInstall, install } = usePwa()
   const [notice, setNotice] = useState<string | null>(null)
+  const [mapError, setMapError] = useState<string | null>(null) // why there is no map
   // Beta mode (D-215): the Konami code turns early features on or off.
   useKonami(useCallback((on: boolean) => setNotice(on ? 'Beta mode on: early features are shown. Enter the code again to turn it off.' : 'Beta mode off.'), []))
   const geo = useRef<Map<string, [number, number]>>(new Map())
@@ -181,7 +182,7 @@ export default function App() {
           </div>
           <Counters counts={counts} />
         </header>
-        <MapView caps={caps.data} snapshot={snap.data} onPositions={onPositions} />
+        <MapView caps={caps.data} snapshot={snap.data} onPositions={onPositions} onError={setMapError} />
         {overview && wide && <Overview caps={caps.data} snapshot={snap.data} />}
         <Dock open={panel} onClose={closePanel}>
           {panel === 'nodes' && <NodeList snapshot={snap.data} />}
@@ -202,6 +203,7 @@ export default function App() {
               {online ? 'Offline: the server is not answering; showing' : 'Offline: showing'} the data last received{snap.data ? ` (up to ${new Date(snap.data.meta.data_until).toLocaleString()})` : ''}. Live updates resume when {online ? 'it answers again' : 'the connection returns'}.
             </div>
           )}
+          {mapError && <div className="banner error">Map unavailable: {mapError}.{mapError.startsWith('map style') ? ' Is the basemap built (scripts/basemap_import.sh)?' : ''}</div>}
           {snap.error && <div className="banner error">{String((snap.error as Error).message)}</div>}
           {!snap.data && snap.isLoading && <div className="banner">Loading window…</div>}
           {empty && <div className="banner">No observed data for this interval.</div>}

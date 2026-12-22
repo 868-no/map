@@ -210,7 +210,8 @@ body.resizing { cursor: ew-resize; user-select: none; }
 .overview-resize { right: 0.25rem; cursor: nesw-resize; touch-action: none; }
 body.resizing-overview { cursor: nesw-resize; user-select: none; }
 .tooltip { position: absolute; pointer-events: none; white-space: pre-line; background: var(--tooltip); border: 1px solid var(--line); box-shadow: var(--elev-float); padding: 0.25rem 0.5rem; border-radius: 0.25rem; font-size: 0.75rem; max-width: 20rem; z-index: 5; }
-.banners { position: absolute; left: 3.125rem; top: calc(var(--head-h) + 2 * var(--gap)); right: calc(var(--rail) + 3 * var(--gap)); display: flex; flex-direction: column; gap: 0.375rem; pointer-events: none; }
+/* Right of the map's zoom and fit buttons (10px in, 29px wide), which do not scale with the text. */
+.banners { position: absolute; left: calc(39px + var(--gap)); top: calc(var(--head-h) + 2 * var(--gap)); right: calc(var(--rail) + 3 * var(--gap)); display: flex; flex-direction: column; gap: 0.375rem; pointer-events: none; }
 .banner { pointer-events: auto; align-self: flex-start; background: var(--overlay-strong); border: 1px solid var(--line); border-left: 3px solid var(--accent); box-shadow: var(--elev-float); padding: 0.375rem 0.625rem; border-radius: 0.25rem; font-size: 0.8125rem; }
 .banner.error { border-left-color: var(--err); }
 .banner.hist { border-left-color: var(--orange); }
@@ -531,7 +532,7 @@ table.hear th:not(:first-child), table.hear td:not(:first-child) { white-space: 
   .dock-resize { display: none; } /* spans the width: nothing to resize */
   /* Nothing beside the header now: it may take the full width. */
   .topbar-row { white-space: nowrap; }
-  .banners, .main:not(.panel-closed) .banners { right: 0.625rem; left: 0.625rem; }
+  .banners, .main:not(.panel-closed) .banners { right: 0.625rem; }
   .counters { display: none; }
   /* What lies along the bottom edge moves up above the rail. */
   .maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right { bottom: calc(var(--rail-h) + var(--gap)); }
