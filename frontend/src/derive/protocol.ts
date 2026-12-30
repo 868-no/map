@@ -3,7 +3,7 @@ import type { Capabilities, ObsRow } from '../api/types'
 import type { WindowReq } from './rowStore'
 import type { ViewErrorKind, ViewMeta } from './views'
 
-export type ViewKind = 'snapshot' | 'traffic' | 'node' | 'packetlog' | 'route' | 'reach' | 'health' | 'link' | 'watch' | 'regions'
+export type ViewKind = 'snapshot' | 'traffic' | 'node' | 'packetlog' | 'route' | 'reach' | 'health' | 'link' | 'watch' | 'regions' | 'status'
 
 export interface ViewRequest {
   type: 'view'
@@ -11,7 +11,7 @@ export interface ViewRequest {
   kind: ViewKind
   win: WindowReq
   filters: { channels: string[]; brokers: string[]; types: string[] }
-  node?: string // node id for kinds 'node', 'packetlog' and 'reach' (with '|internet' to follow MQTT links); logical packet key for 'route'
+  node?: string // node id for kinds 'node', 'packetlog' and 'reach' (with '|internet' to follow MQTT links); logical packet key for 'route'; ids, comma-separated, for 'watch' and 'status', or 'region:' and a region's name for 'status'
   epoch: string // changes when a rolling window should look for new rows
   rev: number // the page's data revision: one rolling-window end per (epoch, rev)
 }

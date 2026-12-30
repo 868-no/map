@@ -19,6 +19,7 @@ pub mod regions;
 pub mod reliability;
 pub mod roles;
 pub mod row;
+pub mod status;
 pub mod store;
 pub mod swapped;
 pub mod util;
@@ -175,8 +176,9 @@ fn json<T: serde::Serialize>(v: &T) -> String {
 impl Engine {
     /// A view as JSON (Engine::view_bytes for the page; tests read it as
     /// text): kind is snapshot, traffic, node, packetlog, route, reach, regions, watch,
-    /// health or link; arg is the node id (node, packetlog, reach), packet key
-    /// (route), "a|b" node ids (link) or comma-separated ids (watch); regions takes none. "null"
+    /// status, health or link; arg is the node id (node, packetlog, reach), packet key
+    /// (route), "a|b" node ids (link), comma-separated ids (watch, status) or
+    /// "region:" and a region's name (status); regions takes none. "null"
     /// means the node is neither observed nor referenced in the window.
     pub fn view(&mut self, kind: &str, start: f64, end: f64, filters: &str, arg: &str) -> Result<String, Error> {
         let (start, end) = (start as i64, end as i64);
@@ -268,27 +270,53 @@ impl Engine {
                 let presets = b.presets.get_or_init(|| channels::PresetIndex::new(&rows, &b.traceroute_contacts, &self.i));
                 Ok(json(&regions::regions(&self.regions, b.snapshot.nodes.iter().chain(&b.beyond), &rows, presets, &self.i)))
             }
+            "status" => {
+                // The status page's nodes (D-240): arg is their ids, comma-separated, or "region:<name>" for a region's routers.
+                let region = arg.strip_prefix("region:").map(|name| landsdel::NAMES.iter().copied().find(|&n| n == name).ok_or_else(|| err("unknown region"))).transpose()?;
+                let listed: Vec<u32> = match region {
+                    Some(_) => vec![],
+                    None => arg.split(',').filter(|s| !s.is_empty()).take(status::STATUS_MAX).map(|s| parse_node(s).ok_or_else(|| err("invalid node id"))).collect::<Result<_, _>>()?,
+                };
+                self.build(start, end, filters)?;
+                let h = self.health(start, end);
+                let b = &self.built.as_ref().unwrap().1;
+                let nodes = b.snapshot.nodes.iter().chain(&b.beyond);
+                let (ids, by_links) = match region {
+                    Some(name) => status::routers_in(&self.regions, name, nodes.clone(), &b.snapshot.edges),
+                    None => (listed, util::set()),
+                };
+                let rows = self.rows();
+                // When each was heard, from every valid row, as the watchlist (D-192).
+                let invalid = self.i.get("invalid");
+                let live: Vec<&row::Row> = self.window(start, end).filter(|r| Some(r.ty) != invalid).collect();
+                Ok(json(&status::Status { region, loaded: region.is_none() || !self.regions.is_empty(), nodes: status::status(&ids, &rows, &live, nodes, &status::Window { start, end, issues: &h.issues, airtime: &h.airtime.nodes, edges: &b.snapshot.edges, by_links: &by_links }) }))
+            }
             "health" => {
                 self.build(start, end, filters)?;
-                let b = &self.built.as_ref().unwrap().1;
-                let hours = (end - start) as f64 / 3_600_000.0;
-                // The window unfiltered: rows that failed verification, which the
-                // filters always leave out (D-108), and liveness (D-188).
-                let window: Vec<&row::Row> = self.window(start, end).collect();
-                let rows = self.rows();
-                let presets = b.presets.get_or_init(|| channels::PresetIndex::new(&rows, &b.traceroute_contacts, &self.i));
-                let mut h = health::health(&rows, &window, &b.snapshot.nodes, &b.snapshot.edges, &b.readings, &b.copies, presets, &self.i, hours, &self.regions);
-                // Nodes past the snapshot's node limit get no health checks (D-182); airtime still counts every node.
-                if !b.beyond.is_empty() {
-                    let cut: crate::util::FxSet<&str> = b.beyond.iter().map(|n| n.id.as_str()).collect();
-                    h.issues.retain(|i| !cut.contains(i.node.as_str()));
-                }
-                Ok(json(&h))
+                Ok(json(&self.health(start, end)))
             }
             _ => Err(err(format!("unknown view {kind}"))),
         }
     }
 
+
+    /// Health for the window last built (Engine::build with the same bounds).
+    fn health(&self, start: i64, end: i64) -> health::Health {
+        let b = &self.built.as_ref().unwrap().1;
+        let hours = (end - start) as f64 / 3_600_000.0;
+        // The window unfiltered: rows that failed verification, which the
+        // filters always leave out (D-108), and liveness (D-188).
+        let window: Vec<&row::Row> = self.window(start, end).collect();
+        let rows = self.rows();
+        let presets = b.presets.get_or_init(|| channels::PresetIndex::new(&rows, &b.traceroute_contacts, &self.i));
+        let mut h = health::health(&rows, &window, &b.snapshot.nodes, &b.snapshot.edges, &b.readings, &b.copies, presets, &self.i, hours, &self.regions);
+        // Nodes past the snapshot's node limit get no health checks (D-182); airtime still counts every node.
+        if !b.beyond.is_empty() {
+            let cut: crate::util::FxSet<&str> = b.beyond.iter().map(|n| n.id.as_str()).collect();
+            h.issues.retain(|i| !cut.contains(i.node.as_str()));
+        }
+        h
+    }
 
     /// Selects the window's rows passing the filters (Engine::rows),
     /// memoised until the store or the request changes.

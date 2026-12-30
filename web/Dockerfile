@@ -40,7 +40,7 @@ WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 # What vite builds from only: tests and the engine's sources would rebuild it for nothing.
-COPY frontend/index.html frontend/vite.config.ts frontend/tsconfig.json ./
+COPY frontend/index.html frontend/status.html frontend/vite.config.ts frontend/tsconfig.json ./
 COPY frontend/public ./public
 COPY frontend/sw ./sw
 COPY frontend/src ./src

@@ -162,10 +162,12 @@ const ROUTES: &[&str] = &["5b183f9a5eda8a24", "cfad293b363dece8", "6d56465f5dec6
 const REACH: &[&str] = &["!672f1873", "!b1610d41|internet"];
 const LINKS: &[&str] = &["!672f1873|!b1610d41"];
 const WATCH: &str = "!b1610d41,!9b0f4bd5,!1224405f,!011e7098,!00000001";
+/// The status page's list by id (D-240): logged nodes and one not in the window.
+const STATUS: &str = "!b1610d41,!672f1873,!1224405f,!00000001";
 /// The map's Regions layer, which the worker hands the engine (D-161, D-194).
 const REGIONS: &str = include_str!("../../src/assets/regions.geojson");
 
-/// Every view kind (all ten) with default options (CLIENT_MUTE, MQTT-link, move and signal rules on),
+/// Every view kind (all eleven) with default options (CLIENT_MUTE, MQTT-link, move and signal rules on),
 /// engine-only fields kept: locks the engine's current behaviour.
 #[test]
 fn engine_matches_its_recorded_views() {
@@ -188,17 +190,20 @@ fn engine_matches_its_recorded_views() {
         "reach": per(&mut e, "reach", &mut REACH.iter().copied()),
         "links": per(&mut e, "link", &mut LINKS.iter().copied()),
         "watch": view(&mut e, "watch", json!({}), WATCH),
+        "status": view(&mut e, "status", json!({}), STATUS),
     });
     // The outlines last, so health above stays without the topic-region rule (D-161).
     e.set_regions(REGIONS).unwrap();
     got["regions"] = view(&mut e, "regions", json!({}), "");
+    // A region's routers (D-240), which need the outlines too.
+    got["status_region"] = view(&mut e, "status", json!({}), "region:Østlandet");
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mesh-12h/engine.json");
     if std::env::var_os("UPDATE_GOLDEN").is_some_and(|v| !v.is_empty()) {
         std::fs::write(path, serde_json::to_string_pretty(&got).unwrap() + "\n").unwrap();
         return;
     }
     let want: Value = serde_json::from_str(&std::fs::read_to_string(path).expect("engine.json (UPDATE_GOLDEN=1 records it)")).unwrap();
-    for k in ["snapshot", "traffic", "snapshot_position_nodeinfo", "health", "watch", "regions"] {
+    for k in ["snapshot", "traffic", "snapshot_position_nodeinfo", "health", "watch", "status", "regions", "status_region"] {
         assert_eq!(norm(&got[k], false), norm(&want[k], false), "{k}");
     }
     for k in ["nodes", "packetlogs", "routes", "reach", "links"] {

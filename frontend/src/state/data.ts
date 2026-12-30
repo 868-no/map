@@ -2,7 +2,7 @@ import { keepPreviousData, useQuery, type Query } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { getJSON, getJSONFresh } from '../api/client'
 import type { Capabilities, Retention } from '../api/types'
-import type { HealthView, RegionsView, WatchView, LinkHistory, NodeView, PacketLog, PacketRoute, ReachView, SnapshotView, TrafficView, ViewMeta } from '../derive/views'
+import type { HealthView, RegionsView, StatusView, WatchView, LinkHistory, NodeView, PacketLog, PacketRoute, ReachView, SnapshotView, TrafficView, ViewMeta } from '../derive/views'
 import { apiParams, useStore } from './store'
 import { create } from 'zustand'
 import { deriveView, hintGeneration, onDerivedChange } from '../derive/client'
@@ -142,6 +142,8 @@ export const useLinkHistory = (a: string, b: string) => useWindowQuery<LinkHisto
 export const useRegionsView = () => useWindowQuery<RegionsView>('regions')
 /** The watchlist's nodes (D-192), in the order given. */
 export const useWatched = (ids: string[]) => useWindowQuery<WatchView>('watch', ids.join(','), ids.length > 0)
+/** The status page's nodes (D-240): `list` is their ids, comma-separated, or `region:` and a region's name. */
+export const useStatus = (list: string) => useWindowQuery<StatusView>('status', list, list !== '')
 /** Known issues and airtime for the window (D-095). */
 export const useHealth = () => useWindowQuery<HealthView>('health')
 /** How far the node's packets reach at each hop limit (D-069). */

@@ -58,6 +58,7 @@ fn generate() -> String {
     c.visit::<crate::views::link::LinkHistory>();
     c.visit::<crate::watch::Watched>();
     c.visit::<crate::regions::RegionsView>();
+    c.visit::<crate::status::Status>();
     let mut out = HEADER.to_string();
     for decl in c.decls.values() {
         out.push('\n');

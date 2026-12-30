@@ -107,8 +107,11 @@
 		# Entry points must revalidate so a new deploy is picked up: the pages,
 		# the service worker (which carries the precache list), the manifest and
 		# the unhashed scripts next to the pages.
-		@entry path / /index.html /sw.js /manifest.webmanifest /theme-boot.js /privacy.html /privacy.js /api-docs.html /api-docs.js
+		@entry path / /index.html /status /status.html /sw.js /manifest.webmanifest /theme-boot.js /privacy.html /privacy.js /api-docs.html /api-docs.js
 		header @entry Cache-Control "no-cache"
+		# The status page (D-240) is a page of its own, at /status.
+		@status path /status
+		rewrite @status /status.html
 		@manifest path /manifest.webmanifest
 		header @manifest Content-Type "application/manifest+json"
 		try_files {path} /index.html

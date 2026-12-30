@@ -288,6 +288,7 @@ async function loadRegions() {
       setRegions(text)
       memo.forget('health')
       memo.forget('regions') // regions are judged by the outlines too (D-194)
+      memo.forget('status') // and so is which routers a region has (D-240)
       self.postMessage({ type: 'changed' } satisfies Response)
       return
     } catch (err) {

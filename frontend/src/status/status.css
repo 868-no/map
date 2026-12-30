@@ -1,0 +1,83 @@
+/* The status page (D-240): a document that scrolls, not the map's fixed
+   layout. Themes, sizes and element defaults are base.css's, shared with
+   the map; the few of the map's own classes used here (the wordmark, text
+   buttons, small print) are repeated rather than shared, since a stylesheet
+   shared between the pages would load before MapLibre's on the map. */
+.status-page .brand { font-weight: 600; }
+.status-page .brand-num { color: var(--accent); font-weight: 800; letter-spacing: 0.01em; font-variant-numeric: tabular-nums; }
+.status-page .brand-tld { color: var(--muted); font-weight: 600; }
+.status-page .linkish { border: none; background: none; color: var(--accent); padding: 0; text-decoration: underline; cursor: pointer; font: inherit; text-align: left; }
+.status-page .muted.small { font-size: 0.75rem; margin: 0 0 0.25rem; }
+.status-page { max-width: 52rem; margin: 0 auto; padding: 0.75rem 1rem 3rem; }
+.status-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--line); }
+.status-regions { display: flex; flex-wrap: wrap; gap: 0.375rem; margin-left: auto; }
+.status-regions button { font-size: 0.8125rem; }
+.status-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1rem; margin: 1rem 0 0.5rem; }
+.status-title h1 { flex: 1; min-width: 12rem; margin: 0; font-size: 1.375rem; overflow-wrap: anywhere; }
+.status-page a { color: var(--accent); }
+.status-page a.status-brand { font-size: 1rem; text-decoration: none; color: var(--text); white-space: nowrap; }
+.status-note { margin: 0.5rem 0; padding: 0.375rem 0.625rem; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 0.25rem; background: var(--panel); }
+.status-note.warn { border-left-color: var(--orange); }
+.status-note.error { border-left-color: var(--err); }
+
+.status-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.5rem; margin: 0.5rem 0 0.75rem; }
+.status-chip, .status-badge { display: inline-block; padding: 0.0625rem 0.5rem; border: 1px solid var(--state); border-radius: 1rem; color: var(--state); font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
+
+/* One colour per state, never alone: the badge says the word. Offline is
+   the one filled badge, so it stands out from a problem in a long list. */
+.state-ok { --state: var(--ok); }
+.state-warning { --state: var(--warn); }
+.state-quiet { --state: var(--orange); }
+.state-problem { --state: var(--err); }
+.state-offline { --state: var(--err); }
+.state-offline .status-badge, .status-chip.state-offline { background: var(--err); color: var(--bg); }
+
+.status-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.375rem; }
+.status-row { display: grid; grid-template-columns: 5rem 1fr auto; gap: 0.25rem 0.75rem; align-items: start; padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-left: 3px solid var(--state); border-radius: 0.375rem; background: var(--panel); }
+.status-row .status-badge { justify-self: start; margin-top: 0.125rem; }
+.status-what { min-width: 0; }
+.status-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.125rem 0.5rem; }
+.status-name a { font-weight: 600; font-size: 0.9375rem; text-decoration: none; overflow-wrap: anywhere; }
+.status-name a:hover { text-decoration: underline; }
+.status-short, .status-role { font-size: 0.75rem; color: var(--muted); }
+.status-guess { font-style: italic; border-bottom: 1px dotted var(--muted); cursor: help; }
+.status-id { font: 0.6875rem ui-monospace, monospace; color: var(--muted); }
+.status-facts { color: var(--muted); font-size: 0.8125rem; }
+.status-row.state-offline .status-facts, .status-row.state-quiet .status-facts { color: var(--text); }
+/* A node's figures. The strip: one cell per part of the period, oldest
+   first; heard is filled, not heard is the outlined gap, not known is faint. */
+.status-stats { margin-top: 0.375rem; display: grid; gap: 0.25rem; }
+.status-heard { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.625rem; }
+.status-strip { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 0.4375rem; gap: 2px; height: 0.875rem; }
+.status-strip i { border-radius: 1px; box-sizing: border-box; }
+.status-strip .heard-2 { background: var(--ok); }
+.status-strip .heard-1 { border: 1px solid var(--err); }
+.status-strip .heard-0 { background: var(--line); opacity: 0.6; }
+.status-heard-share { font-size: 0.75rem; color: var(--muted); }
+.status-figures { display: flex; flex-wrap: wrap; gap: 0.125rem 1rem; margin: 0; font-size: 0.75rem; }
+.status-figures div { display: flex; gap: 0.3125rem; align-items: baseline; }
+.status-figures dt { color: var(--muted); }
+.status-figures dd { margin: 0; font-variant-numeric: tabular-nums; }
+.status-issues { list-style: none; margin: 0.25rem 0 0; padding: 0; font-size: 0.8125rem; }
+.status-issues summary { cursor: pointer; }
+.status-issues p { margin: 0.25rem 0 0.375rem 1.25rem; color: var(--muted); }
+.status-edit { display: flex; gap: 0.25rem; }
+.status-edit button { padding: 0.125rem 0.5rem; line-height: 1.3; }
+
+.status-editor { margin-top: 1rem; padding: 0.75rem; border: 1px solid var(--line); border-radius: 0.375rem; background: var(--panel); }
+.status-editor label { display: grid; gap: 0.1875rem; margin-bottom: 0.625rem; font-size: 0.75rem; color: var(--muted); }
+.status-editor input { width: 100%; max-width: 28rem; font-size: 0.875rem; }
+.status-found { list-style: none; margin: 0 0 0.625rem; padding: 0; display: grid; gap: 0.1875rem; max-width: 28rem; }
+.status-found button { width: 100%; text-align: left; }
+
+.status-foot { margin-top: 1.5rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
+.status-key { margin: 0.5rem 0 0; display: grid; gap: 0.3125rem; }
+.status-key > div { display: grid; grid-template-columns: 5rem 1fr; gap: 0.75rem; align-items: baseline; }
+.status-key dt { margin: 0; }
+.status-key dd { margin: 0; color: var(--muted); font-size: 0.75rem; }
+
+@media (max-width: 30rem) {
+  .status-row { grid-template-columns: 1fr auto; }
+  .status-row .status-badge { grid-column: 1 / -1; }
+  .status-regions { margin-left: 0; }
+}

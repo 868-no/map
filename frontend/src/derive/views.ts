@@ -4,7 +4,7 @@
 // now, and their types are generated from its structs (views.gen.ts,
 // D-202). The worker adds a small `meta` block of its own (ViewMeta).
 
-import type { Health, LinkHistory as LinkHistoryBody, NodeDetail, PacketLog as PacketLogBody, PacketRoute as PacketRouteBody, Reach, RegionsView as RegionsBody, Snapshot, Traffic, Watched } from './views.gen'
+import type { Health, LinkHistory as LinkHistoryBody, NodeDetail, PacketLog as PacketLogBody, PacketRoute as PacketRouteBody, Reach, RegionsView as RegionsBody, Snapshot, Status, Traffic, Watched } from './views.gen'
 
 export type {
   Answer,
@@ -22,6 +22,8 @@ export type {
   Reply,
   RouterQuality,
   RouteSegment,
+  StatusNode,
+  NodeStats,
   Watched,
 } from './views.gen'
 
@@ -63,6 +65,8 @@ export type ReachView = View<Reach>
 export type LinkHistory = View<LinkHistoryBody>
 /** The watchlist's nodes (D-192): the engine sends them wrapped in an object. */
 export type WatchView = View<{ nodes: Watched[] }>
+/** The status page's nodes, each with its state (D-240). */
+export type StatusView = View<Status>
 /** The window per region (D-194, D-196). */
 export type RegionsView = View<RegionsBody>
 

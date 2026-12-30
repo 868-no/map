@@ -67,10 +67,25 @@ function workerPreloads(): Plugin {
   }
 }
 
+// The status page (D-240) is a page of its own, status.html, served at
+// /status (web/Caddyfile rewrites it; the service worker answers it from
+// its precache): the dev and preview servers do the same.
+function statusPage(): Plugin {
+  const rewrite = (req: { url?: string }, _res: unknown, next: () => void) => {
+    if (req.url === '/status' || req.url?.startsWith('/status?')) req.url = '/status.html' + req.url.slice('/status'.length)
+    next()
+  }
+  return {
+    name: 'meshmap-status-page',
+    configureServer: (server) => void server.middlewares.use(rewrite),
+    configurePreviewServer: (server) => void server.middlewares.use(rewrite),
+  }
+}
+
 // Dev server proxies the API and map assets to a running stack
 // (backend on :8000; tiles/fonts/styles from the web service on :8080).
 export default defineConfig({
-  plugins: [react(), workerPreloads(), serviceWorker()],
+  plugins: [react(), workerPreloads(), statusPage(), serviceWorker()],
   server: {
     proxy: {
       '/api': 'http://host.docker.internal:8000',
@@ -84,6 +99,8 @@ export default defineConfig({
     sourcemap: true,
     chunkSizeWarningLimit: 1500,
     rolldownOptions: {
+      // Two pages: the map, and the status page (D-240), which shares its data layer and engine.
+      input: { main: 'index.html', status: 'status.html' },
       output: {
         // Large libraries change rarely: separate chunks stay cached across deploys of app code.
         advancedChunks: {

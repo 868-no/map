@@ -55,7 +55,7 @@ export interface PlaceMark {
 }
 
 /** Norway's regions (landsdeler), as the engine and the server name them (D-194). */
-const REGION_NAMES = ['Nord-Norge', 'Trøndelag', 'Vestlandet', 'Østlandet', 'Sørlandet'] as const
+export const REGION_NAMES = ['Nord-Norge', 'Trøndelag', 'Vestlandet', 'Østlandet', 'Sørlandet'] as const
 
 export type Selection = { kind: 'node'; id: string } | { kind: 'edge'; src: string; dst: string; mqtt?: boolean } | null
 

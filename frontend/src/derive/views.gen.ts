@@ -312,6 +312,48 @@ refined?: Anchor,
  */
 relaying?: Relaying, };
 
+/**
+ * Figures about a node heard in the window, beside its state: nothing here
+ * decides the state.
+ */
+export type NodeStats = {
+/**
+ * The window in STATUS_BUCKETS equal parts, oldest first: in each,
+ * whether it was heard (HEARD_YES: its own packets or its uplinks, as
+ * last heard counts them), not heard (HEARD_SILENT) or that is not
+ * known (HEARD_UNKNOWN).
+ */
+heard: Array<number>,
+/**
+ * The length of one part (ms).
+ */
+bucket_ms: number,
+/**
+ * The share of the known parts it was heard in; None when none is known.
+ */
+availability?: number,
+/**
+ * Receptions of its packets by other gateways (its own uplinks left out).
+ */
+receptions: number,
+/**
+ * From its newest device telemetry: seconds since it started, and the
+ * channel and transmit utilisation it measured (%).
+ */
+uptime_s?: number, ch_util?: number, air_util?: number,
+/**
+ * Routers: how often it is seen relaying what it should relay (D-078).
+ */
+relaying?: Relaying,
+/**
+ * Nodes it has a measured radio link with, in either direction.
+ */
+links: number,
+/**
+ * Its share of the estimated airtime: its packets with their rebroadcasts (§6.17).
+ */
+airtime?: number, };
+
 export type OwnPacket = { lp: string, at: string, type: string, to?: string,
 /**
  * The fewest hops any other gateway's copy shows (hop start minus hop
@@ -579,6 +621,67 @@ export type Signatures = { verified: number, unsigned: number, unverifiable: num
 export type Snapshot = { nodes: Array<MeshNode>, edges: Array<Edge>, edges_truncated: boolean, counts: Counts, };
 
 export type Stats = { n: number, median?: number, min?: number, max?: number, last?: number, };
+
+export type Status = {
+/**
+ * The region whose routers these are, when the list was asked for by region.
+ */
+region?: string,
+/**
+ * False while a region's list waits for the outlines (the worker hands
+ * them over after start-up): its nodes are not known yet.
+ */
+loaded: boolean, nodes: Array<StatusNode>, };
+
+export type StatusNode = {
+/**
+ * The one word for it, worst first: offline (not online, or not heard
+ * in the window at all), problem (Health has one), quiet (silent for
+ * much longer than usual, though not yet offline), warning (Health has
+ * one), ok.
+ */
+state: 'offline' | 'problem' | 'quiet' | 'warning' | 'ok',
+/**
+ * Heard within offline_after_ms of the window's end (D-230).
+ */
+online: boolean,
+/**
+ * Silent this long before the window's end, it counts as offline (ms).
+ */
+offline_after_ms?: number,
+/**
+ * Health's problems and warnings for it, in Health's order; notices are left out.
+ */
+issues: Array<Issue>,
+/**
+ * Figures about it; None for a node not heard in the window.
+ */
+stats?: NodeStats,
+/**
+ * In a region's list only by its links: it has no position or estimate
+ * of its own, and most of its placed radio neighbours lie in the region.
+ */
+region_from_links?: boolean, id: string,
+/**
+ * observed, referenced (only named by others) or absent (not in the window).
+ */
+status: 'observed' | 'referenced' | 'absent', long_name?: string, short_name?: string, role?: string, last_seen?: string,
+/**
+ * Time from it was last heard to the newest data in the window (ms).
+ */
+quiet_ms?: number,
+/**
+ * Its median gap between transmissions or uplinks (ms), when known.
+ */
+usual_gap_ms?: number,
+/**
+ * Quiet for much longer than usual (see QUIET_MIN_MS).
+ */
+quiet: boolean, battery?: number, voltage?: number, telemetry_at?: string, packets: number,
+/**
+ * Distinct gateways that got its packets.
+ */
+gateways: number, is_gateway: boolean, };
 
 /**
  * A status text the node broadcast (NODE_STATUS_APP), and when (D-103).

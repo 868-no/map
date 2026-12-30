@@ -35,13 +35,15 @@ self.addEventListener('message', (event) => {
   if (event.data === 'activate') self.skipWaiting()
 })
 
-// The precached page is the one every start gets, with the precached files:
-// it must be this build's. Another build's (a server mid-way
+// The precached pages are the ones every start gets, with the precached
+// files: they must be this build's. Another build's (a server mid-way
 // through a deploy answered) fails the install, which the browser tries again.
 async function ownPage(cache) {
-  const html = await (await cache.match('/index.html')).text()
-  const other = (html.match(/\/assets\/[^"'\s>]+/g) || []).find((u) => !PRECACHE.includes(u))
-  if (other) throw new Error(`index.html is another build's: ${other} is not in this one`)
+  for (const page of ['/index.html', '/status.html']) {
+    const html = await (await cache.match(page)).text()
+    const other = (html.match(/\/assets\/[^"'\s>]+/g) || []).find((u) => !PRECACHE.includes(u))
+    if (other) throw new Error(`${page} is another build's: ${other} is not in this one`)
+  }
 }
 
 self.addEventListener('activate', (event) => {
@@ -85,9 +87,10 @@ self.addEventListener('fetch', (event) => {
   // This build's own files (the pages and their scripts, theme-boot.js, the
   // manifest, icons, everything under /assets/; not the map styles above, which
   // the server may change between builds): from the precache, so every
-  // start runs one build whatever the network does. Every navigation that is
-  // not to one of those files is the app.
-  const own = PRECACHE.includes(p) ? p : req.mode === 'navigate' ? '/index.html' : null
+  // start runs one build whatever the network does. The status page (D-240)
+  // is served at /status; every other navigation that is not to one of those
+  // files is the app.
+  const own = PRECACHE.includes(p) ? p : p === '/status' ? '/status.html' : req.mode === 'navigate' ? '/index.html' : null
   if (own) {
     event.respondWith(precached(req, own))
     return

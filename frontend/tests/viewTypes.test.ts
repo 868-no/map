@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 // The engine's golden output (frontend/engine/tests/golden.rs): real views.
 import golden from '../engine/tests/fixtures/mesh-12h/engine.json'
-import type { HealthView, LinkHistory, NodeView, PacketLog, PacketRoute, ReachView, RegionsView, SnapshotView, TrafficView, WatchView } from '../src/derive/views'
+import type { HealthView, LinkHistory, NodeView, PacketLog, PacketRoute, ReachView, RegionsView, SnapshotView, StatusView, TrafficView, WatchView } from '../src/derive/views'
 
 // derive/views.ts builds the views' types on derive/views.gen.ts, which
 // ts-rs generates from the engine's Rust view structs (D-202). This file is
@@ -33,6 +33,8 @@ const reach: Record<string, Body<ReachView>> = golden.reach
 const links: Record<string, Body<LinkHistory>> = golden.links
 const watch: Body<WatchView> = golden.watch
 const regions: Body<RegionsView> = golden.regions
+const status: Body<StatusView> = golden.status
+const statusRegion: Body<StatusView> = golden.status_region
 
 describe('engine view types', () => {
   it('the golden fixture covers every checked view', () => {
@@ -42,6 +44,8 @@ describe('engine view types', () => {
     expect(health.issues.length).toBeGreaterThan(0)
     expect(watch.nodes.length).toBeGreaterThan(0)
     expect(regions.regions.length).toBeGreaterThan(0)
+    expect(status.nodes.length).toBeGreaterThan(0)
+    expect(statusRegion.nodes.length).toBeGreaterThan(0)
     for (const m of [nodes, packetlogs, routes, reach, links]) expect(Object.keys(m).length).toBeGreaterThan(0)
   })
 })

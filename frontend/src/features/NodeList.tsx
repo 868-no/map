@@ -7,6 +7,7 @@ import { useStore } from '../state/store'
 import { useCapabilities, useHealth, useWatched } from '../state/data'
 import { allowNotifications, canNotify, useWatch, WATCH_BATTERY_LOW } from '../state/watch'
 import { relativeAge } from '../lib/time'
+import { statusLink } from '../status/link'
 import { ageColor, lastHeardAge, matchesSearch, nodeName, passesNodeFilters } from '../map/model'
 import { PALETTES } from '../map/palette'
 import { useTheme } from '../theme'
@@ -147,6 +148,7 @@ function WatchList() {
         </>
       )}
       {refused && <p className="muted small">The browser did not allow notifications for this site; its site settings can.</p>}
+      <a className="linkish watch-status" href={statusLink({ nodes: ids, region: null, title: '' })} target="_blank" rel="noreferrer" title="These nodes on a page of their own, each with its state. The list is in the page's link, so the page can be shared (D-240)">Status page ↗</a>
     </section>
   )
 }

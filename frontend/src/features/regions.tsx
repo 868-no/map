@@ -10,6 +10,7 @@ import type { components } from '../api/schema'
 import type { Issue, RegionSummary, SnapshotView } from '../derive/views'
 import { useHealth, useRegionsView } from '../state/data'
 import { toQuery, useStore } from '../state/store'
+import { statusLink } from '../status/link'
 import { namesOf } from '../map/model'
 import { PALETTES } from '../map/palette'
 import { REGION_LABELS } from '../map/regionData'
@@ -149,7 +150,10 @@ const RegionPage = memo(function RegionPage({ r, issues, snapshot, swatch }: { r
           {r.ch_util === undefined ? 'no reports' : <>{Math.round(r.ch_util)} % median of {plural(r.ch_util_nodes, 'node')}{r.busiest && <>; busiest <button className="linkish" onClick={() => select({ kind: 'node', id: r.busiest![0] })}>{name(r.busiest[0])}</button> {Math.round(r.busiest[1])} %</>}</>}
         </dd>
       </dl>
-      <p><button className="linkish" onClick={show}>Show on the map</button></p>
+      <p className="region-links">
+        <button className="linkish" onClick={show}>Show on the map</button>
+        <a className="linkish" href={statusLink({ nodes: [], region: r.name, title: '' })} target="_blank" rel="noreferrer" title={`Whether each router in ${r.name} is online, on a page of its own that can be shared`}>Router status ↗</a>
+      </p>
       <h3>Problems and warnings ({problems + warnings})</h3>
       {groups.length === 0 && <p className="muted">None among its nodes in the selected period.</p>}
       {groups.map(([kind, list]) => (

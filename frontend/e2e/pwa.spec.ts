@@ -153,3 +153,21 @@ test('the cache is read through: a reload and a longer window ask only for what 
   await page.waitForTimeout(3000)
   expect(fetched.filter((u) => u.includes('/day/') || u.includes('until='))).toEqual([])
 })
+
+test('the status page is served from the worker, offline too', async ({ page, context, request }) => {
+  await page.goto('/')
+  await expect.poll(() => page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.active), { timeout: 30_000 }).toBe(true)
+  await page.reload() // now controlled by the service worker
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+  await rowsSaved(page)
+  expect((await request.get('/status')).headers()['cache-control']).toBe('no-cache')
+
+  // Its own page (D-240), not the map standing in for it, with the data last received.
+  await context.setOffline(true)
+  await page.goto('/status?region=Østlandet')
+  await expect(page).toHaveTitle('Routers in Østlandet · 868.no Map')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Routers in Østlandet')
+  await expect(page.locator('.status-note.warn')).toContainText('Offline')
+  await expect(page.locator('.status-summary')).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('.topbar')).toHaveCount(0)
+})

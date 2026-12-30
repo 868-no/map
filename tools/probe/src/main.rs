@@ -44,7 +44,8 @@ commands:
   health [id|name]       health issues, of the whole mesh or one node
   view <kind> [arg]      a raw engine view as JSON: snapshot, traffic, regions,
                          health, node <id>, packetlog <id>, route <packet key>,
-                         reach <id>[|internet], link <a>|<b>, watch <id,id,...>
+                         reach <id>[|internet], link <a>|<b>, watch <id,id,...>,
+                         status <id,id,...> or status region:<name>
   save <file>            save the window's rows and options for offline runs
 
 options:
@@ -79,7 +80,7 @@ const TERRAIN_LINKS: usize = 400;
 const TERRAIN_POLLS: u32 = 10;
 /// The map's Regions layer outlines, for health's topic-root rule (D-161).
 const REGIONS: &str = include_str!("../../../frontend/src/assets/regions.geojson");
-const VIEW_KINDS: &[&str] = &["snapshot", "traffic", "node", "packetlog", "route", "reach", "regions", "watch", "health", "link"];
+const VIEW_KINDS: &[&str] = &["snapshot", "traffic", "node", "packetlog", "route", "reach", "regions", "watch", "status", "health", "link"];
 
 type Res<T> = Result<T, String>;
 
@@ -468,7 +469,8 @@ impl Probe {
                 let (a, b) = arg.split_once('|').ok_or("link needs <a>|<b>")?;
                 format!("{}|{}", self.resolve(a)?, self.resolve(b)?)
             }
-            "watch" => arg.split(',').filter(|s| !s.is_empty()).map(|s| self.resolve(s)).collect::<Res<Vec<_>>>()?.join(","),
+            "status" if arg.starts_with("region:") => arg.to_string(),
+            "watch" | "status" => arg.split(',').filter(|s| !s.is_empty()).map(|s| self.resolve(s)).collect::<Res<Vec<_>>>()?.join(","),
             "route" if arg.is_empty() => return Err("route needs a packet key (from a packet log)".into()),
             _ => arg.to_string(),
         };

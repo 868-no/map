@@ -5,6 +5,7 @@ import { DEFAULT_MAX_NODES, MAX_NODES_RANGE, UI_SCALES, useStore } from '../stat
 import type { ThemeChoice } from '../theme'
 import { API_DOCS_URL, LICENSE_HREF, PRIVACY_URL, REVISION_HREF, SOURCE_HREF, SOURCE_REVISION } from '../links'
 import { resetEverything } from '../reset'
+import { STATUS_PATH } from '../status/link'
 import { useWide } from '../lib/wide'
 
 const THEMES: [ThemeChoice, string][] = [['system', 'Auto'], ['light', 'Light'], ['dark', 'Dark']]
@@ -126,6 +127,7 @@ export function SettingsPanel({ canInstall, install }: { canInstall: boolean; in
       )}
       <h3>About</h3>
       <nav aria-label="About this site">
+        <a className="menu-item" href={STATUS_PATH} target="_blank" rel="noreferrer">Status pages ↗</a>
         <a className="menu-item" href={SOURCE_HREF} target="_blank" rel="noreferrer">Source code on GitHub ↗</a>
         <a className="menu-item" href={API_DOCS_URL} target="_blank" rel="noreferrer">API documentation ↗</a>
         <a className="menu-item" href={LICENSE_HREF} target="_blank" rel="noreferrer">License: GNU GPL v3 ↗</a>
