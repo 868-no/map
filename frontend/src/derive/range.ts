@@ -311,9 +311,11 @@ export class RangeFetcher {
 
   /**
    * Offline, with nothing held: what the cache has of a range, staged as one
-   * batch: its stored days from the range's start while they follow one
-   * another, then the newest stretch if it continues them. Null when it has
-   * nothing from the start.
+   * batch: its stored days while they follow one another, from the first
+   * one it has in the range, then the newest stretch if it continues them
+   * (or alone, with no day stored). A range longer than what was saved (the
+   * status page's 14 days after a visit to the map's 3, D-240) so gets what
+   * there is, and `covered` says from when. Null when it has nothing of it.
    */
   fetchCached = async (params: URLSearchParams, now = Date.now()): Promise<(Fetched<number> & { covered: Coverage }) | null> => {
     const cache = this.cache
@@ -321,24 +323,33 @@ export class RangeFetcher {
     const { lo, hi } = requestedRange(params, now)
     if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) return null
     const texts: string[] = []
+    let from = lo
     let upTo = lo
     for (const d of planDays(lo, hi, now)) {
       const text = await cache.day(d)
-      if (text === null) break
+      if (text === null) {
+        if (texts.length) break
+        continue // not stored: the range may begin before what was saved
+      }
+      if (!texts.length) from = Math.max(lo, d)
       texts.push(text)
       upTo = d + DAY_MS
     }
     const stretch = cache.recent() && (await cache.stretch())
-    if (stretch && stretch.span.lo <= upTo && stretch.span.hi > upTo) {
+    if (stretch && !texts.length && stretch.span.hi > lo) {
+      texts.push(...stretch.texts)
+      from = Math.max(lo, stretch.span.lo)
+      upTo = stretch.span.hi
+    } else if (stretch && stretch.span.lo <= upTo && stretch.span.hi > upTo) {
       texts.push(...stretch.texts)
       upTo = stretch.span.hi
     }
     upTo = Math.min(upTo, hi)
-    if (!texts.length || upTo <= lo) return null
+    if (!texts.length || upTo <= from) return null
     const engine = this.engine()
     const batch = (JSON.parse(engine.stage(texts[0], 0)) as Meta).batch
     for (const t of texts.slice(1)) engine.stage(t, batch)
     const iso = (ms: number) => new Date(ms).toISOString()
-    return { window: { start: iso(lo), end: iso(hi), rolling: !params.has('start') }, generation: cache.generation, batch, covered: { lo, hi: upTo } }
+    return { window: { start: iso(lo), end: iso(hi), rolling: !params.has('start') }, generation: cache.generation, batch, covered: { lo: from, hi: upTo } }
   }
 }

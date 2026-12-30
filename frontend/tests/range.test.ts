@@ -336,4 +336,22 @@ describe('range fetch through the cache (D-184)', () => {
     expect(r2.covered).toEqual({ lo: D1, hi: D2 })
     expect(await new RangeFetcher(() => eng, s.get).fetchCached(params(), NOW)).toBeNull() // no cache
   })
+
+  it('offline, gives a longer range what was saved of it', async () => {
+    const s = server(() => 'g1')
+    const eng = new FakeEngine()
+    const f = new RangeFetcher(() => eng, s.get)
+    const cache = new MemCache()
+    f.cache = cache
+    await f.fetchRange(params()) // 60 h saved: two days and the stretch
+    // 14 days asked (the status page, D-240): its first days were never fetched.
+    const long = new URLSearchParams({ duration: '336h' })
+    const r = (await f.fetchCached(long, NOW))!
+    expect(r.covered).toEqual({ lo: D1, hi: NOW })
+    expect(eng.staged.get(r.batch)?.length).toBe(3)
+    // No whole day saved: the stretch alone, from where it begins.
+    const span = cache.held!
+    cache.days.clear()
+    expect((await f.fetchCached(long, NOW))!.covered).toEqual({ lo: span.lo, hi: NOW })
+  })
 })
