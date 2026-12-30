@@ -389,6 +389,8 @@ impl Engine {
         let version = self.store.version;
         self.filter(start, end, filters)?;
         if self.built.as_ref().is_none_or(|(k, _)| !k.is(start, end, filters, version)) {
+            // The outdated snapshot goes first, not held beside the new one while that is built.
+            self.built = None;
             let mut b = build_snapshot(&self.rows(), &self.i, &self.geo, self.rules);
             // When each counts as offline, from every valid row of the window:
             // filters must not change a node's cadence (D-230).

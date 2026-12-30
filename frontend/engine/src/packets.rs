@@ -872,7 +872,7 @@ mod tests {
     }
     fn traceroute(r: Row, path: &[Option<u32>]) -> Row {
         let route = path.iter().map(|h| h.map_or(Hop { id: 0xffff_ffff, unknown: true }, |id| Hop { id, unknown: false })).collect();
-        Row { detail: Some(Box::new(Detail::Traceroute(Traceroute { valid: true, is_reply: false, route, snr_towards: vec![], route_back: vec![], snr_back: vec![], request: 0 }))), ..r }
+        Row { detail: Some(Box::new(Detail::Traceroute(Box::new(Traceroute { valid: true, is_reply: false, route, snr_towards: vec![], route_back: vec![], snr_back: vec![], request: 0 })))), ..r }
     }
     fn ctx(known: &[u32], links: &[(u32, u32)]) -> RelayContext {
         RelayContext::new(known.iter().copied(), map(), links.iter().copied(), set(), set())
@@ -1093,7 +1093,7 @@ mod tests {
         let mut it = Interner::default();
         let (routing, ack) = (it.id("routing"), it.id("ack"));
         // A answers C's traceroute and acknowledges C's message; its own broadcast answers no one.
-        let reply = Row { dst: Some(C), pid: Some(500), lp: 1, detail: Some(Box::new(Detail::Traceroute(Traceroute { valid: true, is_reply: true, route: vec![], snr_towards: vec![], route_back: vec![], snr_back: vec![], request: 77 }))), ..row(A, GW) };
+        let reply = Row { dst: Some(C), pid: Some(500), lp: 1, detail: Some(Box::new(Detail::Traceroute(Box::new(Traceroute { valid: true, is_reply: true, route: vec![], snr_towards: vec![], route_back: vec![], snr_back: vec![], request: 77 })))), ..row(A, GW) };
         let acked = Row { ty: routing, dst: Some(C), pid: Some(501), lp: 2, detail: Some(Box::new(Detail::Routing(Routing { kind: ack, error: 0, request: 78 }))), ..row(A, GW) };
         let own = Row { pid: Some(502), lp: 3, ..row(A, GW) };
         let request = Row { dst: Some(C), pid: Some(503), lp: 4, ..traceroute(row(A, GW), &[]) };
@@ -1213,7 +1213,7 @@ mod tests {
             dst: Some(C),
             pid: Some(500),
             lp: 0xdef,
-            detail: Some(Box::new(Detail::Traceroute(Traceroute { valid: true, is_reply: true, route: vec![Hop { id: GW, unknown: false }, Hop { id: C2, unknown: false }], snr_towards: vec![Some(4.0), Some(2.0), Some(-6.0)], route_back: vec![], snr_back: vec![], request: 77 }))),
+            detail: Some(Box::new(Detail::Traceroute(Box::new(Traceroute { valid: true, is_reply: true, route: vec![Hop { id: GW, unknown: false }, Hop { id: C2, unknown: false }], snr_towards: vec![Some(4.0), Some(2.0), Some(-6.0)], route_back: vec![], snr_back: vec![], request: 77 })))),
             ..row(A, GW)
         };
         let segs = |rows: &[&Row], replies: &[&Row]| packet_route(rows, &ctx(&[A, C, C2, GW], &[]), &map(), &[], replies).segments.iter().map(|s| (s.a.clone(), s.b.clone(), s.dashed, s.leg)).collect::<Vec<_>>();
@@ -1240,7 +1240,7 @@ mod tests {
         let reply = Row {
             dst: Some(C2),
             pid: Some(500),
-            detail: Some(Box::new(Detail::Traceroute(Traceroute { valid: true, is_reply: true, route: vec![Hop { id: 0xffff_ffff, unknown: true }, Hop { id: C, unknown: false }], snr_towards: vec![Some(4.0), Some(2.0), Some(-6.0)], route_back: vec![], snr_back: vec![], request: 77 }))),
+            detail: Some(Box::new(Detail::Traceroute(Box::new(Traceroute { valid: true, is_reply: true, route: vec![Hop { id: 0xffff_ffff, unknown: true }, Hop { id: C, unknown: false }], snr_towards: vec![Some(4.0), Some(2.0), Some(-6.0)], route_back: vec![], snr_back: vec![], request: 77 })))),
             ..row(A, GW)
         };
         let t = forward_route(&reply, &ctx(&[A, C, C2, GW], &[]));
@@ -1257,7 +1257,7 @@ mod tests {
         let reply = Row {
             dst: Some(C),
             pid: Some(500),
-            detail: Some(Box::new(Detail::Traceroute(Traceroute { valid: true, is_reply: true, route: vec![Hop { id: GW, unknown: false }], snr_towards: vec![Some(4.0), Some(-6.0)], route_back: vec![], snr_back: vec![], request: 77 }))),
+            detail: Some(Box::new(Detail::Traceroute(Box::new(Traceroute { valid: true, is_reply: true, route: vec![Hop { id: GW, unknown: false }], snr_towards: vec![Some(4.0), Some(-6.0)], route_back: vec![], snr_back: vec![], request: 77 })))),
             ..row(A, GW)
         };
         let t = forward_route(&reply, &ctx(&[A, C, GW], &[]));

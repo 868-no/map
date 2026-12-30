@@ -80,14 +80,21 @@ pub fn build_edges(rows: &[&Row], neighborinfo: &[&Row], hops: &[Sample], known:
     }
     // C/D. Gateway receptions: zero-hop RF -> source->gateway; relayed with a hint -> resolved after.
     let rx = first_per_reception(rows, |r| matches!(r.heard_from(), HeardFrom::Direct | HeardFrom::Relayed(Some(_))) && (r.snr.is_some() || r.rssi.is_some()));
-    let mut pending: Vec<(Sample, u8, u32, u32, i64)> = Vec::new();
-    for r in &rx {
-        let s = Sample { src: 0, dst: r.gw.unwrap(), ev: Ev::DirectRf, t: r.t, snr: r.snr, rssi: r.rssi.map(|v| v as f64), key: SKey::Ok(r.ok) };
+    // Every reception becomes at most one sample, so the list takes its
+    // room once. Grown by doubling, its last step holds the old list beside
+    // one twice as large (14 days: about 600 000 samples), and the engine's
+    // memory never shrinks from a peak. The relayed ones wait as their rows,
+    // a pointer each.
+    samples.reserve_exact(rx.len());
+    let sample = |r: &Row, src: u32, ev: Ev| Sample { src, dst: r.gw.unwrap(), ev, t: r.t, snr: r.snr, rssi: r.rssi.map(|v| v as f64), key: SKey::Ok(r.ok) };
+    let mut pending: Vec<(&Row, u8)> = Vec::new();
+    for &r in &rx {
         match r.heard_from() {
-            HeardFrom::Relayed(Some(b)) => pending.push((s, b, r.src, r.gw.unwrap(), r.id)),
-            _ => samples.push(Sample { src: r.src, ..s }),
+            HeardFrom::Relayed(Some(b)) => pending.push((r, b)),
+            _ => samples.push(sample(r, r.src, Ev::DirectRf)),
         }
     }
+    drop(rx);
     samples.retain(|s| current(moved, s));
     // Each RF event once, as the link statistics count them: the range rule
     // (D-177) needs a pair seen more than once, and copies of one traceroute
@@ -119,12 +126,12 @@ pub fn build_edges(rows: &[&Row], neighborinfo: &[&Row], hops: &[Sample], known:
         ctx.max_range_m = ctx.loose_range_m;
     }
     let mut resolved: FxMap<i64, Option<u32>> = FxMap::with_capacity_and_hasher(pending.len(), Default::default());
-    for (s, hint, origin, gw, id) in pending {
-        let res = ctx.resolve_detail(hint, origin, gw, s.rssi);
-        resolved.insert(id, res.and_then(Result::ok).map(|(n, _)| n));
+    for (r, hint) in pending {
+        let res = ctx.resolve_detail(hint, r.src, r.gw.unwrap(), r.rssi.map(|v| v as f64));
+        resolved.insert(r.id, res.and_then(Result::ok).map(|(n, _)| n));
         // A relay chosen because it already has a link to the gateway adds nothing to that link.
         if let Some(Ok((n, false))) = res {
-            let s = Sample { src: n, ev: Ev::RelayHint, ..s };
+            let s = sample(r, n, Ev::RelayHint);
             if current(&moved, &s) {
                 samples.push(s)
             }

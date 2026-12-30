@@ -116,7 +116,7 @@ mod tests {
     fn trace(id: i64, snr: [f64; 2]) -> Row {
         use crate::row::{Detail, Hop, Traceroute};
         let route = vec![Hop { id: 2, unknown: false }, Hop { id: 3, unknown: false }];
-        let detail = Detail::Traceroute(Traceroute { valid: true, is_reply: false, route, snr_towards: snr.iter().map(|&v| Some(v)).collect(), route_back: vec![], snr_back: vec![], request: 0 });
+        let detail = Detail::Traceroute(Box::new(Traceroute { valid: true, is_reply: false, route, snr_towards: snr.iter().map(|&v| Some(v)).collect(), route_back: vec![], snr_back: vec![], request: 0 }));
         Row { ty: ty::TRACEROUTE, dst: Some(9), pid: Some(id as u32), pos: None, detail: Some(Box::new(detail)), ..pos(id, 0, 0.0, 0, 0) }
     }
 
@@ -152,7 +152,7 @@ mod tests {
         // forward SNRs: still three traceroutes, not six.
         let reply = |id: i64, request: u32| {
             let route = vec![Hop { id: 2, unknown: false }, Hop { id: 3, unknown: false }];
-            let detail = Detail::Traceroute(Traceroute { valid: true, is_reply: true, route, snr_towards: vec![Some(5.0), Some(0.0)], route_back: vec![], snr_back: vec![], request });
+            let detail = Detail::Traceroute(Box::new(Traceroute { valid: true, is_reply: true, route, snr_towards: vec![Some(5.0), Some(0.0)], route_back: vec![], snr_back: vec![], request }));
             Row { ty: ty::TRACEROUTE, src: 9, dst: Some(1), pid: Some(id as u32), pos: None, detail: Some(Box::new(detail)), ..pos(id, 0, 0.0, 0, 0) }
         };
         let rows = [trace(1, [5.0, 0.0]), trace(2, [5.0, 0.0]), trace(3, [5.0, 0.0]), reply(101, 1), reply(102, 2), reply(103, 3)];

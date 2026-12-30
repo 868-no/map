@@ -225,9 +225,11 @@ pub enum Detail {
     Invalid(u32),
     MapReport(MapReport),
     NodeInfo(NodeInfo),
-    Telemetry(Telemetry),
+    // The two large kinds are boxed, so the record every detailed row holds
+    // is as small as the common kinds (about a quarter of a telemetry's size).
+    Telemetry(Box<Telemetry>),
     Neighbors(Vec<(u32, Option<f64>)>),
-    Traceroute(Traceroute),
+    Traceroute(Box<Traceroute>),
 }
 
 /// One observation. Strings are Interner ids; keys are 64-bit.
@@ -679,7 +681,7 @@ impl JRow<'_> {
                 untrusted: n.identity_untrusted,
             }))
         } else if let Some(t) = self.te {
-            Some(Detail::Telemetry(Telemetry { kind: i.id(&t.kind), battery: t.battery, voltage: t.voltage, ch_util: t.ch_util, air_util: t.air_util, uptime: t.uptime, temp: t.temp, humidity: t.humidity, pressure: t.pressure, noise_floor: t.noise_floor }))
+            Some(Detail::Telemetry(Box::new(Telemetry { kind: i.id(&t.kind), battery: t.battery, voltage: t.voltage, ch_util: t.ch_util, air_util: t.air_util, uptime: t.uptime, temp: t.temp, humidity: t.humidity, pressure: t.pressure, noise_floor: t.noise_floor })))
         } else if let Some(n) = self.ns {
             Some(Detail::NodeStatus(i.id(&n.status)))
         } else if let Some(f) = self.sf {
@@ -692,7 +694,7 @@ impl JRow<'_> {
             Some(Detail::Neighbors(n.neighbors.unwrap_or_default().into_iter().map(|x| (x.id, x.snr)).collect()))
         } else {
             self.tr.map(|t| {
-                Detail::Traceroute(Traceroute {
+                Detail::Traceroute(Box::new(Traceroute {
                     valid: t.valid,
                     is_reply: t.is_reply,
                     route: hops(t.route),
@@ -700,7 +702,7 @@ impl JRow<'_> {
                     route_back: hops(t.route_back),
                     snr_back: t.snr_back.unwrap_or_default(),
                     request: t.request_id.unwrap_or(0),
-                })
+                }))
             })
         };
         Row {

@@ -1460,6 +1460,9 @@ Results are in [benchmarks.md](benchmarks.md).
   One pass sorts out the rows of the packet types that single-type passes need (NodeInfo, map reports, positions, telemetry, NeighborInfo, traceroutes); what a view asks of an interned string (signature rank, decoded crypto, a channel name's preset) is worked out once when it is interned; per-packet work reuses scratch lists instead of allocating maps.
   After rows are dropped (trimming, the row cap, a fresh start), interned strings no row holds any more are dropped once the interner has doubled since it was last compacted, so names, status texts and ping rows' strings do not pile up over a long session; the row cap trims in place, without copying the kept rows.
   Health's airtime list keeps every node, since the panel shows any node's share.
+  The engine's memory never shrinks, so what a load or a rebuild holds at its peak is what the page holds from then on; lists as long as the rows are therefore not grown by doubling, whose last step holds the old list beside one twice as large.
+  The rows' buffer grows a sixteenth at a time; a range's pages are staged as parsed and joined into that buffer when committed, each freed as it is taken, and older days turned to the front of the buffer where they lie; a detailed row's record is the size of the common kinds, telemetry and traceroutes boxed inside it; the link samples take their room once, the relayed receptions waiting as their rows; an outdated snapshot is dropped before the next is built.
+  14 days (about 600 000 rows) loaded at once then take about 340 MB of engine memory where they took about 520 MB: about 175 MB held between rebuilds, about 270 MB at a rebuild's peak, the rest lost to fragmentation. 3 days take about 140 MB as before.
   Incremental derivation is not worth its complexity at this scale.
 
 ## 10 Testing

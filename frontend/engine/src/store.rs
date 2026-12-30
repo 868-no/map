@@ -17,7 +17,9 @@ pub struct Store {
     buf: Vec<Row>,
     start: usize,
     ids: FxSet<i64>,
-    staged: FxMap<u32, Vec<Row>>,
+    // A batch's pages, each as parsed: joined only when committed, into the
+    // rows' own buffer, so a range's rows are never held twice in growing vectors.
+    staged: FxMap<u32, Vec<Vec<Row>>>,
     next_batch: u32,
     pub version: u64,   // bumped on every change (memo key)
     max_id: Option<i64>, // newest id among rows, kept up to date (revisions)
@@ -120,13 +122,14 @@ impl Store {
             batch
         };
         let n = rows.len();
-        self.staged.entry(batch).or_default().extend(rows);
+        rows.shrink_to_fit();
+        self.staged.entry(batch).or_default().push(rows);
         Ok(PageMeta { window: page.window, generation: page.generation, more: page.more, next_cursor: page.next_cursor, batch, rows: n })
     }
 
     pub fn commit(&mut self, batch: u32) -> usize {
-        let rows = self.staged.remove(&batch).unwrap_or_default();
-        self.merge(rows)
+        let pages = self.staged.remove(&batch).unwrap_or_default();
+        self.merge_pages(pages)
     }
 
     pub fn discard(&mut self, batch: u32) {
@@ -140,21 +143,53 @@ impl Store {
     }
 
     pub fn merge(&mut self, rows: Vec<Row>) -> usize {
-        let mut fresh: Vec<Row> = rows.into_iter().filter(|r| self.ids.insert(r.id)).collect();
-        if fresh.is_empty() {
+        self.merge_pages(vec![rows])
+    }
+
+    /// Adds the pages' rows not held yet, in order. They go straight to the
+    /// buffer's end, each page's memory freed as it is taken, and are sorted
+    /// there: beside the rows held, a range costs its pages once.
+    fn merge_pages(&mut self, pages: Vec<Vec<Row>>) -> usize {
+        let held = self.buf.len();
+        // Room for the new ones only: a sync's pages overlap what is held,
+        // and room for rows already here would move the whole buffer for nothing.
+        self.room_for(pages.iter().flatten().filter(|r| !self.ids.contains(&r.id)).count());
+        for page in pages {
+            for r in page {
+                if self.ids.insert(r.id) {
+                    self.buf.push(r);
+                }
+            }
+        }
+        let n = self.buf.len() - held;
+        if n == 0 {
             return 0;
         }
-        fresh.sort_unstable_by(by_time);
-        let n = fresh.len();
-        self.max_id = fresh.iter().map(|r| r.id).chain(self.max_id).max();
-        let append = self.rows().last().is_none_or(|tail| by_time(&fresh[0], tail).is_ge());
-        if append {
-            self.buf.extend(fresh);
-        } else {
-            self.merge_older(fresh);
+        self.buf[held..].sort_unstable_by(by_time);
+        self.max_id = self.buf[held..].iter().map(|r| r.id).chain(self.max_id).max();
+        if held > self.start && by_time(&self.buf[held], &self.buf[held - 1]).is_lt() {
+            if by_time(&self.buf[self.buf.len() - 1], &self.buf[self.start]).is_lt() {
+                // All older than every row held (a longer period chosen: the
+                // days before those held): turned to the front where they lie.
+                self.buf[self.start..].rotate_right(n);
+            } else {
+                // Some older: taken off again and merged into place.
+                let fresh = self.buf.split_off(held);
+                self.merge_older(fresh);
+            }
         }
         self.version += 1;
         n
+    }
+
+    /// Makes room for `extra` more rows with a sixteenth to spare. A vector
+    /// grown the usual way doubles, and one live row could then take as much
+    /// again as every row held, in memory that never shrinks.
+    fn room_for(&mut self, extra: usize) {
+        if self.buf.capacity() - self.buf.len() < extra {
+            let spare = ((self.buf.len() + extra) / 16).max(1024);
+            self.buf.reserve_exact(extra + spare);
+        }
     }
 
     /// Merges sorted rows, some older than rows held, into place: an older
@@ -244,7 +279,7 @@ impl Store {
         // stale (or u32::MAX) once the interner renumbers; that is safe only
         // because nothing reads those rows again before compaction drops them.
         let start = self.start;
-        for r in self.buf[start..].iter_mut().chain(self.staged.values_mut().flatten()) {
+        for r in self.buf[start..].iter_mut().chain(self.staged.values_mut().flatten().flatten()) {
             r.for_each_id(&mut f);
         }
     }
@@ -367,6 +402,34 @@ mod tests {
         assert!(s.stage(&format!(r#"{{{w},"generation":"g","rows":[{{"i":1}}]}}"#), 0, &mut i).is_err(), "a bad row fails the page");
         assert!(s.stage(&format!(r#"{{{w},"generation":"g"}} x"#), 0, &mut i).is_err(), "trailing text");
         assert!(s.add_json("[1]", 0, &mut i).is_err());
+    }
+
+    #[test]
+    fn the_buffer_grows_in_small_steps_not_by_doubling() {
+        let mut i = Interner::default();
+        let mut s = Store::default();
+        let day = |from: i64| format!("[{}]", (from..from + 20_000).map(|k| row(k, k)).collect::<Vec<_>>().join(","));
+        s.add_json(&day(100_000), 0, &mut i).unwrap();
+        s.add_json(&day(0), 0, &mut i).unwrap(); // an older day, merged into place
+        for k in 0..3000 {
+            s.add_json(&format!("[{}]", row(200_000 + k, 200_000 + k)), 0, &mut i).unwrap(); // live rows, one at a time
+        }
+        // Days before all held (a longer period chosen), with the boundary's rows sent again.
+        s.stage(&format!(r#"{{"window":{{"start":"a","end":"b"}},"generation":"g","rows":{}}}"#, day(-20_000)), 7, &mut i).unwrap();
+        s.stage(&format!(r#"{{"window":{{"start":"a","end":"b"}},"generation":"g","rows":{}}}"#, day(0)), 7, &mut i).unwrap();
+        assert_eq!(s.commit(7), 20_000, "the day already held is not added again, and takes no room");
+        assert_eq!((s.rows().len(), s.rows()[0].id), (63_000, -20_000));
+        assert!(s.rows().windows(2).all(|w| by_time(&w[0], &w[1]).is_lt()));
+        assert!(s.buf.capacity() <= s.buf.len() + s.buf.len() / 8, "{} rows in room for {}", s.buf.len(), s.buf.capacity());
+        s.trim_before(0);
+        assert_eq!(s.rows().len(), 43_000);
+        assert!(s.rows().windows(2).all(|w| by_time(&w[0], &w[1]).is_lt()));
+    }
+
+    #[test]
+    fn a_detailed_row_holds_a_small_record() {
+        // Boxed once per detailed row: the large kinds are boxed inside it.
+        assert!(std::mem::size_of::<crate::row::Detail>() <= 48, "{}", std::mem::size_of::<crate::row::Detail>());
     }
 
     #[test]

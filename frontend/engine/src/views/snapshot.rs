@@ -291,6 +291,10 @@ pub fn build_snapshot(rows: &[&Row], i: &Interner, g: &GeoOptions, rules: Rules)
             x.estimate.take().map(|e| (n, (LatLon { lat: e.lat, lon: e.lon }, e.uncertainty_radius_m)))
         }).collect();
         if !estimated.is_empty() {
+            // The first pass's readings and relays go before the second
+            // makes its own: both at once would raise the build's peak.
+            er.readings = Default::default();
+            er.resolved = map();
             (er, ctx) = edges_with(estimated);
         }
     }
