@@ -33,7 +33,7 @@ test('a link lists nodes by id, each with its state, without loading the map', a
   await expect(list.nth(0)).toContainText('ALFA long')
   await expect(list.nth(0)).toContainText('ROUTER')
   await expect(list.nth(1)).toContainText(/last heard 1d ago .* offline after 4 h of silence/)
-  await expect(list.nth(2)).toContainText('not heard in the last 3 days')
+  await expect(list.nth(2)).toContainText(/not heard in the last \d+ days/)
   await expect(page.locator('.status-summary')).toContainText('3 nodes')
   await expect(list.nth(0).getByRole('link', { name: 'ALFA long' })).toHaveAttribute('href', /\/\?node=!35000001$/)
   // The page is the engine without the map: no map library, style or tile is asked for.

@@ -12,7 +12,7 @@ import { openCache } from './cache'
 import { baseParams, RowStore, type Backend, type Synced, type WindowReq } from './rowStore'
 import { debounce, rebuildDelay } from './debounce'
 import { RangeFetcher } from './range'
-import type { Request, Response, Transmission, ViewRequest } from './protocol'
+import type { LoadProgress, Request, Response, Transmission, ViewRequest } from './protocol'
 import { ViewError, type ViewMeta } from './views'
 import { ViewMemo } from './memo'
 
@@ -94,6 +94,11 @@ class EngineRows implements Backend<number, string> {
 }
 
 const fetcher = new RangeFetcher(() => engine)
+const progress = (p: LoadProgress) => self.postMessage({ type: 'progress', progress: p } satisfies Response)
+// A fetch in one part (the minute's gap filler, a short window) is not worth telling of.
+fetcher.onProgress = (done, total) => {
+  if (total > 1) progress({ phase: 'download', done, total })
+}
 
 const started = (async () => {
   await ready
@@ -334,6 +339,8 @@ async function view(req: ViewRequest): Promise<{ body: Uint8Array; meta: ViewMet
   let body: Uint8Array
   try {
     body = memo.remember(key, revision, req.kind, () => {
+      // Building blocks this thread: said first, for a page waiting on a long window.
+      if (req.kind === 'snapshot' || req.kind === 'status') progress({ phase: 'build' })
       const t0 = performance.now()
       const b = engine.view_bytes(req.kind, start, end, fj, req.node ?? '')
       if (req.kind === 'snapshot') lastBuildMs = performance.now() - t0

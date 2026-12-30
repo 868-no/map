@@ -74,9 +74,16 @@ export interface Transmission {
   gap?: 'gap' | 'unknown_relay' | 'internet' // not radio: the packet's way from tx to rx, its hops not known (D-173)
 }
 
+/**
+ * How far the worker has come with what a view waits for: fetching the
+ * window's rows (`done` of `total` parts), then building the view from them.
+ */
+export type LoadProgress = { phase: 'download'; done: number; total: number } | { phase: 'build' }
+
 export type Response =
   | { id: number; ok: true; body: Uint8Array; meta: ViewMeta; offline: boolean } // body: UTF-8 JSON without meta, transferred
   | { id: number; ok: false; kind: ViewErrorKind; message: string }
   | { type: 'changed' } // live rows arrived: views are worth rebuilding
+  | { type: 'progress'; progress: LoadProgress }
   | { type: 'pings'; transmissions: Transmission[] }
   | { type: 'fatal'; message: string } // the engine trapped or failed to start: restart the worker

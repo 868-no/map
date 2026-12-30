@@ -1,7 +1,7 @@
 // Page side of the derivation worker: every view is built there, in the
 // WebAssembly engine (D-031, D-040).
 import type { Capabilities, ObsRow } from '../api/types'
-import type { Request, Response, TerrainLinkClass, Transmission, ViewRequest } from './protocol'
+import type { LoadProgress, Request, Response, TerrainLinkClass, Transmission, ViewRequest } from './protocol'
 import { ViewError } from './views'
 
 let worker: Worker | null = null
@@ -9,6 +9,8 @@ let nextId = 1
 const waiting = new Map<number, { resolve: (r: { body: unknown; offline: boolean }) => void; reject: (e: Error) => void }>()
 let onChanged: (() => void) | undefined
 let onPings: ((t: Transmission[]) => void) | undefined
+let loadProgress: LoadProgress | null = null
+const progressListeners = new Set<() => void>()
 const decoder = new TextDecoder()
 
 let caps: Capabilities | undefined // re-sent to a restarted worker
@@ -55,6 +57,10 @@ function get(): Worker {
     if ('type' in r) {
       if (r.type === 'changed') onChanged?.()
       else if (r.type === 'fatal') restart(r.message)
+      else if (r.type === 'progress') {
+        loadProgress = r.progress
+        progressListeners.forEach((fn) => fn())
+      }
       else onPings?.(r.transmissions)
       return
     }
@@ -93,6 +99,17 @@ export function onDerivedChange(fn: () => void): () => void {
   return () => {
     if (onChanged === fn) onChanged = undefined
   }
+}
+
+/**
+ * How far the worker last said it had come with fetching and building
+ * (useSyncExternalStore's pair): for a page to show while a view is awaited.
+ * It is not cleared when the view arrives: read it only while waiting.
+ */
+export const loadProgressNow = (): LoadProgress | null => loadProgress
+export function onLoadProgress(fn: () => void): () => void {
+  progressListeners.add(fn)
+  return () => progressListeners.delete(fn)
 }
 
 /**

@@ -67,12 +67,13 @@ vi.mock('../src/state/data', () => ({
   useSnapshot: () => snapshot,
   useStatus: (list: string) => {
     asked.push(list)
-    return { data: list ? view : undefined, error: null, isLoading: false }
+    return { data: list ? view : undefined, error: null, isLoading: !!list && !view }
   },
   useWindowParams: () => ({ params: new URLSearchParams(), identity: '', epoch: '' }),
 }))
 vi.mock('../src/state/stream', () => ({ useRowStream: () => true }))
-vi.mock('../src/derive/client', () => ({ initDerive: () => {}, setMaxNodes: () => {} }))
+let progress: unknown = null
+vi.mock('../src/derive/client', () => ({ initDerive: () => {}, setMaxNodes: () => {}, loadProgressNow: () => progress, onLoadProgress: () => () => {} }))
 
 const { default: StatusApp } = await import('../src/status/StatusApp')
 
@@ -94,6 +95,22 @@ suite('the status page', () => {
     }
   })
   afterEach(cleanup)
+
+  it('covers the longest period the server serves, and shows how far the loading has come', () => {
+    view = undefined
+    progress = { phase: 'download', done: 6, total: 15 }
+    const first = open('?region=Trøndelag')
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('40')
+    expect(screen.getByRole('status').textContent).toBe('Downloading the last 14 days of traffic: 40 %')
+    // The default period is not written into the link.
+    expect(window.location.search).toBe('?region=Tr%C3%B8ndelag')
+    first.unmount()
+    progress = { phase: 'build' }
+    open('?region=Trøndelag')
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBeNull()
+    expect(screen.getByRole('status').textContent).toBe('Working out the states from the last 14 days of traffic…')
+    progress = null
+  })
 
   it('shows the nodes its link lists, in that order, each with its state', () => {
     open('?nodes=0000000a,0000000b&title=Trondheim+backbone')

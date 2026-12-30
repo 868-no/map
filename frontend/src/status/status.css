@@ -44,6 +44,16 @@
 .status-id { font: 0.6875rem ui-monospace, monospace; color: var(--muted); }
 .status-facts { color: var(--muted); font-size: 0.8125rem; }
 .status-row.state-offline .status-facts, .status-row.state-quiet .status-facts { color: var(--text); }
+/* Loading: a bar that fills while rows download, and runs (a block moving
+   along it) while there is no fraction to show. */
+.status-loading { margin: 1.5rem 0; }
+.status-bar { height: 0.375rem; border-radius: 0.25rem; background: var(--line); overflow: hidden; }
+.status-bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: inherit; transition: width 0.2s ease-out; }
+.status-bar.running i { width: 30%; animation: status-run 1.2s ease-in-out infinite; }
+.status-loading p { margin: 0.5rem 0 0; font-size: 0.8125rem; }
+@keyframes status-run { from { transform: translateX(-100%); } to { transform: translateX(334%); } }
+@media (prefers-reduced-motion: reduce) { .status-bar.running i { animation-duration: 4s; } .status-bar i { transition: none; } }
+
 /* A node's figures. The strip: one cell per part of the period, oldest
    first; heard is filled, not heard is the outlined gap, not known is faint. */
 .status-stats { margin-top: 0.375rem; display: grid; gap: 0.25rem; }

@@ -2,9 +2,9 @@
 // of its own beside the map. It runs the map's engine (the same worker, rows
 // and rules) and shows only its status view, so it needs no map library.
 // The list is the page's link: node ids, or a region's name for its routers.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { NodeStats, StatusNode, StatusView } from '../derive/views'
-import { initDerive, setMaxNodes } from '../derive/client'
+import { initDerive, loadProgressNow, onLoadProgress, setMaxNodes } from '../derive/client'
 import { useCapabilities, useRetention, useSnapshot, useStatus } from '../state/data'
 import { nodeLink, REGION_NAMES, toQuery, defaultFilters, useStore } from '../state/store'
 import { useRowStream } from '../state/stream'
@@ -31,7 +31,10 @@ export default function StatusApp() {
   useEffect(() => {
     if (!caps.data) return
     initDerive(caps.data)
-    useStore.getState().applyLimits(caps.data.default_window_hours, caps.data.max_window_hours)
+    // The longest period the server serves is this page's default (14 days,
+    // against the map's 3): a node silent for days is still listed, with
+    // when it was last heard. A link's duration= still decides.
+    useStore.getState().applyLimits(caps.data.max_window_hours, caps.data.max_window_hours)
   }, [caps.data])
   const maxNodes = useStore((s) => s.toggles.maxNodes)
   useEffect(() => setMaxNodes(maxNodes), [maxNodes])
@@ -112,7 +115,7 @@ function StatusBody({ view, error, loading, list, period, editing, setList }: { 
   // A region's routers worst first; a list of one's own in its own order.
   const nodes = useMemo(() => (view ? (list.region ? worstFirst(view.nodes) : view.nodes) : []), [view, list.region])
   if (error && !view) return <p className="status-note error" role="alert">{error.message}</p>
-  if (!view) return <p className="muted" role="status">{loading ? `Loading ${period}…` : 'Waiting for the data…'}</p>
+  if (!view) return <Loading period={period} waiting={!loading} />
   if (!view.loaded) return <p className="muted" role="status">Loading the region outlines…</p>
   const now = Date.parse(view.meta.window.end)
   const counts = tally(view.nodes)
@@ -208,6 +211,25 @@ function Stats({ n, stats, now }: { n: StatusNode; stats: NodeStats; now: number
           <div key={f.label} title={f.title}><dt>{f.label}</dt><dd>{f.value}</dd></div>
         ))}
       </dl>
+    </div>
+  )
+}
+
+/**
+ * Shown until the first view arrives: a bar that fills as the period's rows
+ * are downloaded (part by part: days and slices), then runs while the engine
+ * works them out, which reports no fraction.
+ */
+function Loading({ period, waiting }: { period: string; waiting: boolean }) {
+  const p = useSyncExternalStore(onLoadProgress, loadProgressNow)
+  const share = p?.phase === 'download' && p.total > 0 ? p.done / p.total : null
+  const text = waiting ? 'Waiting for the data…' : p?.phase === 'build' ? `Working out the states from ${period} of traffic…` : share !== null ? `Downloading ${period} of traffic: ${Math.round(100 * share)} %` : `Loading ${period} of traffic…`
+  return (
+    <div className="status-loading" role="status" aria-live="polite">
+      <div className={`status-bar${share === null ? ' running' : ''}`} role="progressbar" aria-label="Loading" aria-valuemin={0} aria-valuemax={100} aria-valuenow={share === null ? undefined : Math.round(100 * share)}>
+        <i style={share === null ? undefined : { width: `${100 * share}%` }} />
+      </div>
+      <p className="muted">{text}</p>
     </div>
   )
 }

@@ -97,6 +97,11 @@ export class RangeFetcher {
    * generation; a stale one is caught and the days asked again (D-170).
    */
   hint: string | null = null
+  /**
+   * Told how far a range's fetch has come: the parts of it (days, slices)
+   * that have arrived and been staged, of those it was split into.
+   */
+  onProgress: ((done: number, total: number) => void) | undefined
   private prefetched = new Map<string, Promise<Got>>()
   private slots = limiter(PARALLEL)
 
@@ -273,7 +278,15 @@ export class RangeFetcher {
     // The range fails with the first failure in time (a 409 to retry under the
     // new generation, a gateway's 502 that sends the page to the saved copy),
     // never with another task's abandonment.
-    const err = await settleFirst(tasks, () => (failed = true))
+    let done = 0
+    const total = tasks.length
+    this.onProgress?.(0, total)
+    const counted = tasks.map((t) => async () => {
+      const r = await t()
+      this.onProgress?.(++done, total)
+      return r
+    })
+    const err = await settleFirst(counted, () => (failed = true))
     if (err) {
       engine.discard(batch)
       if (err.reason instanceof GenerationMoved) {
