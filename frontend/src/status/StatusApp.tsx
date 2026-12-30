@@ -14,7 +14,7 @@ import { applyTheme, applyUiScale, useTheme } from '../theme'
 import { formatShort, localizeTimes } from '../lib/time'
 import { useFlash } from '../lib/useFlash'
 import { matchesSearch, nodeName } from '../map/model'
-import { describe, figures, HEARD_MEANING, heardShare, nameOf, span, STATE_LABEL, STATE_MEANING, STATES, tally, worstFirst } from './describe'
+import { describe, figures, nameOf, SPAN_MEANING, span, STATE_LABEL, STATE_MEANING, STATES, tally, uptimeLine, worstFirst } from './describe'
 import { nodeIdOf, parseStatus, STATUS_MAX, statusArg, statusLink, statusQuery, TITLE_MAX, type StatusList } from './link'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
@@ -118,6 +118,7 @@ function StatusBody({ view, error, loading, list, period, editing, setList }: { 
   if (!view) return <Loading period={period} waiting={!loading} />
   if (!view.loaded) return <p className="muted" role="status">Loading the region outlines…</p>
   const now = Date.parse(view.meta.window.end)
+  const from = Date.parse(view.meta.window.start)
   const counts = tally(view.nodes)
   const what = list.region ? 'router' : 'node'
   const move = (id: string, by: number) => {
@@ -139,7 +140,7 @@ function StatusBody({ view, error, loading, list, period, editing, setList }: { 
       </p>
       <ul className="status-list">
         {nodes.map((n, k) => (
-          <StatusRow key={n.id} n={n} now={now} period={period}>
+          <StatusRow key={n.id} n={n} from={from} now={now} period={period}>
             {editing && !list.region && (
               <span className="status-edit">
                 <button type="button" onClick={() => move(n.id, -1)} disabled={k === 0} aria-label={`Move ${nameOf(n)} up`} title="Move up">↑</button>
@@ -156,7 +157,7 @@ function StatusBody({ view, error, loading, list, period, editing, setList }: { 
 
 const ISSUE_ICON = { problem: '⛔', warning: '⚠️', notice: 'ℹ️' } as const
 
-function StatusRow({ n, now, period, children }: { n: StatusNode; now: number; period: string; children?: React.ReactNode }) {
+function StatusRow({ n, from, now, period, children }: { n: StatusNode; from: number; now: number; period: string; children?: React.ReactNode }) {
   const name = nameOf(n)
   return (
     <li className={`status-row state-${n.state}`}>
@@ -171,7 +172,7 @@ function StatusRow({ n, now, period, children }: { n: StatusNode; now: number; p
           {n.region_from_links && <span className="status-role status-guess" title="It has reported no position and the map has no estimate for it: it is listed here because most of the placed nodes it has a radio link with are in this region">region from its links</span>}
         </div>
         <div className="status-facts">{describe(n, now, period).join(' · ')}</div>
-        {n.stats && <Stats n={n} stats={n.stats} now={now} />}
+        {n.stats && <Stats n={n} stats={n.stats} from={from} now={now} />}
         {n.issues.length > 0 && (
           <ul className="status-issues">
             {n.issues.map((i) => (
@@ -194,17 +195,22 @@ function StatusRow({ n, now, period, children }: { n: StatusNode; now: number; p
  * A node's figures: a strip of when it was heard through the period, oldest
  * first, and what is known of its uptime, relaying, links and airtime.
  */
-function Stats({ n, stats, now }: { n: StatusNode; stats: NodeStats; now: number }) {
-  const from = now - stats.bucket_ms * stats.heard.length
+function Stats({ n, stats, from, now }: { n: StatusNode; stats: NodeStats; from: number; now: number }) {
+  // Cells are counted back from the period's end, so only the first can be shorter: it is drawn as much narrower.
+  const count = stats.cells.length
+  const firstMs = Math.min(stats.cell_ms, Math.max(0, now - from - (count - 1) * stats.cell_ms))
+  const rule = `Each cell is ${span(stats.cell_ms)}. An outage is a silence of ${span(stats.outage_after_ms)} or more for this node: as long as the map waits before it calls the node offline. It is counted from its start.`
   return (
     <div className="status-stats">
       <div className="status-heard">
-        <span className="status-strip" role="img" aria-label={heardShare(stats)}>
-          {stats.heard.map((h, k) => (
-            <i key={k} className={`heard-${h}`} title={`${formatShort(new Date(from + k * stats.bucket_ms).toISOString())}, ${span(stats.bucket_ms)}: ${HEARD_MEANING[h]}`} />
-          ))}
+        <span className="status-strip" role="img" aria-label={uptimeLine(stats)}>
+          {stats.cells.map((state, k) => {
+            const to = now - (count - 1 - k) * stats.cell_ms
+            const since = k === 0 ? to - firstMs : to - stats.cell_ms
+            return <i key={k} className={`span-${state}`} style={k === 0 && firstMs < stats.cell_ms ? { flexGrow: firstMs / stats.cell_ms } : undefined} title={`${formatShort(new Date(since).toISOString())} to ${formatShort(new Date(to).toISOString())}: ${SPAN_MEANING[state as 0 | 1 | 2]}`} />
+          })}
         </span>
-        <span className="status-heard-share">{heardShare(stats)}</span>
+        <span className="status-heard-share" title={rule}>{uptimeLine(stats)} · cells of {span(stats.cell_ms)}</span>
       </div>
       <dl className="status-figures">
         {figures(n).map((f) => (
@@ -233,9 +239,6 @@ function Loading({ period, waiting }: { period: string; waiting: boolean }) {
     </div>
   )
 }
-
-/** The parts of the heard strip (the engine's STATUS_BUCKETS). */
-const STRIP_PARTS = 24
 
 /** Building a list of one's own: a heading, and nodes found by name or id. */
 function Editor({ list, setList }: { list: StatusList; setList: (l: StatusList) => void }) {
@@ -290,7 +293,7 @@ function Footer({ view, live, period, region }: { view: StatusView; live: boolea
     <footer className="status-foot">
       <p className="muted small">
         Worked out in your browser from {period} of traffic, by the map's own rules; data up to {formatShort(view.meta.data_until)}{live ? ', updating live' : ''}.
-        {' '}The strip under a node is the period in {STRIP_PARTS} parts, oldest first: filled where it was heard, outlined where it was not, faint where that is not known (nothing was received from anyone, or it is before the node was first heard in the period).
+        {' '}The bar under a node is the period, oldest first and the same length for every node, in cells of the node's own interval: the silence after which the map calls it offline (twice its usual NodeInfo and position interval, never less than 4 nor more than 24 hours), so a node with a short interval has more and narrower cells. A cell is filled while the node was heard often enough to count as online, a hollow red outline for an outage (a silence that long, counted from its start), faint where that is not known (nothing was received from anyone, or it is before the node was first heard in the period).
         {region && ' Routers are those reporting the role ROUTER or ROUTER_LATE whose position or estimate lies in the region, or, having neither, most of whose radio neighbours do (marked “region from its links”); one not heard at all in the period is not listed.'}
       </p>
       <dl className="status-key">

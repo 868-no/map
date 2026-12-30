@@ -343,7 +343,8 @@ async function view(req: ViewRequest): Promise<{ body: Uint8Array; meta: ViewMet
       if (req.kind === 'snapshot' || req.kind === 'status') progress({ phase: 'build' })
       const t0 = performance.now()
       const b = engine.view_bytes(req.kind, start, end, fj, req.node ?? '')
-      if (req.kind === 'snapshot') lastBuildMs = performance.now() - t0
+      // The build the rebuild delay goes by: the map's snapshot, or the status page's one view (which builds a snapshot within it).
+      if (req.kind === 'snapshot' || req.kind === 'status') lastBuildMs = performance.now() - t0
       return b
     })
   } catch (e) {

@@ -7,15 +7,14 @@ import { formatShort, relativeAge } from '../lib/time'
 export type State = StatusNode['state']
 
 /** States worst first: the order a region's list is shown in, and the summary's. */
-export const STATES: readonly State[] = ['offline', 'problem', 'quiet', 'warning', 'ok']
+export const STATES: readonly State[] = ['offline', 'problem', 'warning', 'ok']
 
-export const STATE_LABEL: Record<State, string> = { offline: 'Offline', problem: 'Problem', quiet: 'Quiet', warning: 'Warning', ok: 'Online' }
+export const STATE_LABEL: Record<State, string> = { offline: 'Offline', problem: 'Problem', warning: 'Warning', ok: 'Online' }
 
 /** What each state means, for the page's key. */
 export const STATE_MEANING: Record<State, string> = {
   ok: 'heard recently, and nothing known to be wrong',
   warning: 'online, with a warning from the health rules',
-  quiet: 'silent for much longer than its usual rhythm (at least an hour and four times its usual gap), though not long enough to count as offline',
   problem: 'online, with a problem from the health rules',
   offline: 'not heard within twice its usual NodeInfo and position interval (never less than 4 nor more than 24 hours), or not heard in the period at all',
 }
@@ -24,7 +23,7 @@ export const STATE_MEANING: Record<State, string> = {
 export function span(ms: number): string {
   const h = ms / 3_600_000
   if (h < 1) return `${Math.max(1, Math.round(h * 60))} min`
-  if (h < 48) return `${h < 10 && !Number.isInteger(h) ? h.toFixed(1) : Math.round(h)} h`
+  if (h < 48) return `${h < 10 ? Number(h.toFixed(1)) : Math.round(h)} h` // 6.0008 h reads "6 h"
   return `${Math.round(h / 24)} days`
 }
 
@@ -42,9 +41,8 @@ export function describe(n: StatusNode, now: number, period: string): string[] {
   if (n.status === 'referenced' || !n.last_seen) return [`not heard itself in ${period}: only named by other nodes`]
   if (n.state === 'offline') {
     parts.push(`last heard ${relativeAge(n.last_seen, now)} (${formatShort(n.last_seen)})`)
-    if (n.offline_after_ms !== undefined) parts.push(`offline after ${span(n.offline_after_ms)} of silence`)
-  } else if (n.quiet) {
-    parts.push(`quiet for ${span(n.quiet_ms ?? 0)}${n.usual_gap_ms ? `, usually heard every ${span(n.usual_gap_ms)}` : ''}`)
+    // One interval throughout: the silence after which the map calls it offline, which its bar's cells have too.
+    if (n.offline_after_ms !== undefined) parts.push(`usually broadcasts at least every ${span(n.offline_after_ms)}`)
   } else {
     parts.push(`heard ${relativeAge(n.last_seen, now)}`)
   }
@@ -57,21 +55,22 @@ export function describe(n: StatusNode, now: number, period: string): string[] {
 /** One figure about a node: what it is, its value, and what that counts (a tooltip). */
 export type Figure = { label: string; value: string; title: string }
 
-const HEARD_UNKNOWN = 0
-const HEARD_YES = 2
 /** Below this many packets a router should have relayed, its relayed share says little (as the node panel, D-078). */
 const MIN_EXPECTED = 10
 const pct = (share: number): string => `${share > 0 && share < 0.0095 ? (100 * share).toFixed(1) : Math.round(100 * share)} %`
 const count = (n: number): string => n.toLocaleString('en-US')
 
-/** What each part of the heard strip (NodeStats.heard) says, by its value. */
-export const HEARD_MEANING = ['not known: nothing was received from anyone, or it is before the node was first heard in the period', 'not heard', 'heard'] as const
+/** What each kind of stretch in a node's timeline says, by its state (Span.state). */
+export const SPAN_MEANING = ['not known: nothing was received from anyone, or it is before the node was first heard in the period', 'not heard: an outage', 'heard often enough to count as online'] as const
 
-/** How much of the period a node was heard in, in words: for the heard strip's label. */
-export function heardShare(stats: NodeStats): string {
-  const known = stats.heard.filter((h) => h !== HEARD_UNKNOWN).length
-  const yes = stats.heard.filter((h) => h === HEARD_YES).length
-  return `Heard in ${yes} of ${known} ${span(stats.bucket_ms)} parts${stats.availability !== undefined ? ` (${pct(stats.availability)})` : ''}`
+/** A share of time up: never "100 %" for a node that had an outage. */
+const upShare = (a: number): string => (a >= 1 ? '100 %' : a >= 0.99 ? `${Math.min(99.9, 100 * a).toFixed(1)} %` : `${Math.round(100 * a)} %`)
+
+/** A node's timeline in words: how much of the known time it was up, and its outages. */
+export function uptimeLine(stats: NodeStats): string {
+  const up = stats.availability !== undefined ? `Up ${upShare(stats.availability)}` : 'Not known'
+  if (!stats.outages) return `${up} · no outages`
+  return `${up} · ${stats.outages} outage${stats.outages === 1 ? '' : 's'}${stats.longest_outage_ms !== undefined ? `, ${stats.outages === 1 ? '' : 'the longest '}${span(stats.longest_outage_ms)}` : ''}`
 }
 
 /**

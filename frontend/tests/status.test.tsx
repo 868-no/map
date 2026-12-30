@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe as suite, expect, it, vi } from 'vitest
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { StatusNode, StatusView } from '../src/derive/views'
-import { describe, figures, heardShare, span, tally, worstFirst } from '../src/status/describe'
+import { describe, figures, span, tally, uptimeLine, worstFirst } from '../src/status/describe'
 
 const H = 3_600_000
 const NOW = Date.parse('2026-12-01T12:00:00Z')
@@ -18,14 +18,10 @@ suite('status wording', () => {
     expect(describe(node({ battery: 101, gateways: 1 }), NOW, 'the last 72 h')).toEqual(['heard 5m ago', 'external power', '1 gateway'])
   })
 
-  it('says how long a quiet node has been quiet, and what is usual for it', () => {
-    expect(describe(node({ state: 'quiet', quiet: true, quiet_ms: 3 * H, usual_gap_ms: 10 * 60_000 }), NOW, 'the last 72 h')[0]).toBe('quiet for 3 h, usually heard every 10 min')
-  })
-
   it('says when an offline node was last heard and what offline means for it', () => {
     const got = describe(node({ state: 'offline', online: false, last_seen: '2026-11-30T12:00:00Z' }), NOW, 'the last 72 h')
     expect(got[0]).toMatch(/^last heard 1d ago \(Nov 30 \d\d:00\)$/)
-    expect(got[1]).toBe('offline after 6 h of silence')
+    expect(got[1]).toBe('usually broadcasts at least every 6 h')
   })
 
   it('says so when a node was not heard at all', () => {
@@ -40,18 +36,20 @@ suite('status wording', () => {
   })
 
   it('lists the figures known of a node, and how much of the period it was heard in', () => {
-    const stats = { heard: [0, 0, 2, 2, 1, 2], bucket_ms: 3 * H, availability: 0.75, receptions: 1217, links: 46, uptime_s: 23 * 86_400, ch_util: 4.83, air_util: 0.676, airtime: 0.0063 }
-    expect(heardShare(stats)).toBe('Heard in 3 of 4 3 h parts (75 %)')
+    const stats = { cells: [0, 0, 2, 2, 1, 2], cell_ms: 3 * H, outage_after_ms: 3 * H, outages: 1, longest_outage_ms: 3 * H, availability: 0.75, receptions: 1217, links: 46, uptime_s: 23 * 86_400, ch_util: 4.83, air_util: 0.676, airtime: 0.0063 }
+    expect(uptimeLine(stats)).toBe('Up 75 % · 1 outage, 3 h')
+    expect(uptimeLine({ ...stats, outages: 3, longest_outage_ms: 16 * H, availability: 0.997 })).toBe('Up 99.7 % · 3 outages, the longest 16 h')
+    expect(uptimeLine({ ...stats, outages: 0, longest_outage_ms: undefined, availability: 1 })).toBe('Up 100 % · no outages')
     const relaying = { expected: 4000, seen: 3000, witnesses: 9, received_as_gateway: 3900 }
     expect(figures(node({ stats: { ...stats, relaying } })).map((f) => `${f.label} ${f.value}`)).toEqual(['Uptime 23 days', 'Relayed 3,000 (75 %)', 'Links 46', 'Receptions 1,217', 'Channel use 4.8 %', 'Airtime 0.6 %'])
     // What it should have relayed is mostly inferred: the count, without a share. No telemetry: no uptime or channel use.
-    const bare = { heard: [2], bucket_ms: 3 * H, availability: 1, receptions: 2, links: 0, relaying: { ...relaying, received_as_gateway: 0 } }
+    const bare = { cells: [2], cell_ms: 3 * H, outage_after_ms: 3 * H, outages: 0, availability: 1, receptions: 2, links: 0, relaying: { ...relaying, received_as_gateway: 0 } }
     expect(figures(node({ stats: bare })).map((f) => `${f.label} ${f.value}`)).toEqual(['Relayed 3,000', 'Links 0', 'Receptions 2'])
     expect(figures(node({}))).toEqual([])
   })
 
   it('writes spans in minutes, hours and days', () => {
-    expect([span(20_000), span(90 * 60_000), span(6 * H), span(72 * H)]).toEqual(['1 min', '1.5 h', '6 h', '3 days'])
+    expect([span(20_000), span(90 * 60_000), span(6 * H), span(6 * H + 2962), span(72 * H)]).toEqual(['1 min', '1.5 h', '6 h', '6 h', '3 days'])
   })
 })
 

@@ -32,13 +32,35 @@ test('a link lists nodes by id, each with its state, without loading the map', a
   await expect(list.locator('.status-badge')).toHaveText([UP, 'Offline', 'Offline'])
   await expect(list.nth(0)).toContainText('ALFA long')
   await expect(list.nth(0)).toContainText('ROUTER')
-  await expect(list.nth(1)).toContainText(/last heard 1d ago .* offline after 4 h of silence/)
+  await expect(list.nth(1)).toContainText(/last heard 1d ago .* usually broadcasts at least every 4 h/)
   await expect(list.nth(2)).toContainText(/not heard in the last \d+ days/)
   await expect(page.locator('.status-summary')).toContainText('3 nodes')
+  // Each node heard has a bar of the period in cells of its own interval: BRAV's ends in an outage; a node never heard has none.
+  const bar = (k: number) => list.nth(k).locator('.status-strip i')
+  await expect(list.nth(0).locator('.status-heard-share')).toHaveText(/^Up 100 % · no outages · cells of 4 h$/)
+  expect(await bar(0).count()).toBeGreaterThan(10)
+  await expect(list.nth(1).locator('.status-heard-share')).toHaveText(/^Up 0 % · 1 outage, 1\.\d days? · cells of 4 h$|^Up 0 % · 1 outage, \d+ h · cells of 4 h$/)
+  await expect(bar(1).last()).toHaveClass('span-1')
+  await expect(bar(1).first()).toHaveClass('span-0') // before it was first heard: not known
+  await expect(bar(2)).toHaveCount(0)
   await expect(list.nth(0).getByRole('link', { name: 'ALFA long' })).toHaveAttribute('href', /\/\?node=!35000001$/)
   // The page is the engine without the map: no map library, style or tile is asked for.
   expect(requests.filter((p) => /maplibre|deckgl|^\/tiles\/|^\/styles\//.test(p))).toEqual([])
   expect(requests.some((p) => /engine_bg.*\.wasm$/.test(p))).toBe(true)
+})
+
+test('a bar shows how far the loading has come until the list is there', async ({ page }) => {
+  await mockObservations(page, rows())
+  // The rows arrive late (registered last, so asked first; it hands on to the mock).
+  await page.route('**/api/v1/observations**', async (route) => {
+    await new Promise((r) => setTimeout(r, 300))
+    await route.fallback()
+  })
+  await page.goto('/status?region=Trøndelag')
+  await expect(page.getByRole('progressbar', { name: 'Loading' })).toBeVisible()
+  await expect(page.locator('.status-loading')).toContainText(/the last \d+ days of traffic/)
+  await expect(page.locator('.status-row')).toHaveCount(2, { timeout: 30_000 })
+  await expect(page.getByRole('progressbar')).toHaveCount(0)
 })
 
 test("a region's link lists its routers, worst first", async ({ page }) => {

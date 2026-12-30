@@ -318,18 +318,33 @@ relaying?: Relaying, };
  */
 export type NodeStats = {
 /**
- * The window in STATUS_BUCKETS equal parts, oldest first: in each,
- * whether it was heard (HEARD_YES: its own packets or its uplinks, as
- * last heard counts them), not heard (HEARD_SILENT) or that is not
- * known (HEARD_UNKNOWN).
+ * The window in cells of cell_ms each, oldest first, counted back from
+ * its end (so the first may be shorter): each SPAN_UP, SPAN_DOWN or
+ * SPAN_UNKNOWN, whichever most of the cell was (an outage before up
+ * before unknown when equal). Up: heard often enough to be online.
+ * Down: an outage, a silence of at least outage_after_ms between two
+ * times it was heard, or up to the window's end, counted from its
+ * start. Unknown: before it was first heard; or nothing was received
+ * from anyone, which does not count towards a silence's length either.
  */
-heard: Array<number>,
+cells: Array<number>,
 /**
- * The length of one part (ms).
+ * One cell's length (ms): outage_after_ms, the node's own interval, or
+ * a multiple of it where the window would have more than CELLS_MAX.
  */
-bucket_ms: number,
+cell_ms: number,
 /**
- * The share of the known parts it was heard in; None when none is known.
+ * The silence that counts as an outage (ms): the one after which the map
+ * calls the node offline (offline_after_ms, D-230: twice its NodeInfo
+ * and position cadence, between 4 and 24 hours).
+ */
+outage_after_ms: number,
+/**
+ * The outages, and the longest (ms, without the time nothing was received).
+ */
+outages: number, longest_outage_ms?: number,
+/**
+ * The share of the known time it was up; None when none is known.
  */
 availability?: number,
 /**
@@ -636,11 +651,10 @@ loaded: boolean, nodes: Array<StatusNode>, };
 export type StatusNode = {
 /**
  * The one word for it, worst first: offline (not online, or not heard
- * in the window at all), problem (Health has one), quiet (silent for
- * much longer than usual, though not yet offline), warning (Health has
+ * in the window at all), problem (Health has one), warning (Health has
  * one), ok.
  */
-state: 'offline' | 'problem' | 'quiet' | 'warning' | 'ok',
+state: 'offline' | 'problem' | 'warning' | 'ok',
 /**
  * Heard within offline_after_ms of the window's end (D-230).
  */
